@@ -5,7 +5,7 @@ import vm from "node:vm";
 
 const source = fs.readFileSync(new URL("../Coach.js", import.meta.url), "utf8").replace(".pragma library", "");
 const coach = vm.runInNewContext(`(() => { ${source}; return {
-  lessonStatus, stateFor, decide, markSent, snooze, skip, resume, remindMinute, practiceMinute } })()`);
+  lessonStatus, isMilestone, stateFor, decide, markSent, snooze, skip, resume, remindMinute, practiceMinute } })()`);
 const same = (actual, expected, message) => assert.deepEqual(JSON.parse(JSON.stringify(actual)), expected, message);
 
 const DAY = "2026-12-24";
@@ -179,4 +179,9 @@ test("lessonStatus tells apart done, pending, unknown and setup", () => {
   assert.equal(status(data, true, true), "done", "seen done earlier today");
   assert.equal(status(data, false, true), "pending", "live data wins");
   assert.equal(status({ ...data, streakExtendedToday: true }, true), "done");
+});
+
+test("milestones are rare enough to stay special", () => {
+  const upTo = Array.from({ length: 1000 }, (_, i) => i).filter(coach.isMilestone);
+  assert.deepEqual(upTo, [7, 14, 30, 50, 100, 200, 300, 365, 400, 500, 600, 700, 730, 800, 900]);
 });

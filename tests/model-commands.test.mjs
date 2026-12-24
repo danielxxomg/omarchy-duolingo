@@ -36,7 +36,7 @@ function loadLibraryInto(exports, name) {
     ;Object.assign(__exports, { pad2, dayKey, FLAG_MAP, getLanguageFlag, parseUserData,
       formatMemberSince, formatNumber, barText, tooltipText, statusSummary, emptyHistory, keyToDate,
       shiftDay, pruneHistory, normalizeHistory, xpToday, weekHistory, fraction,
-      practicedOn, withDay, applyFetch, reminderDue, findWidgetEntry })`);
+      practicedOn, withDay, applyFetch, findWidgetEntry })`);
   fn(exports);
 }
 
@@ -223,44 +223,6 @@ test("applyFetch clears old data when no username is set", () => {
   const r = model.applyFetch(live, none);
   assert.equal(r.userData, none);
   assert.equal(r.isStale, false);
-});
-
-test("reminderDue speaks only when the lesson is really pending", () => {
-  const pending = { valid: true, streakExtendedToday: false };
-  const done = { valid: true, streakExtendedToday: true };
-  const base = { isStale: false, failed: false, hasHistory: true, practicedToday: false, answerAgeMs: 1000 };
-  assert.equal(model.reminderDue({ ...base, userData: pending }, 20, 20), "pending");
-  assert.equal(model.reminderDue({ ...base, userData: pending }, 19, 20), "");
-  assert.equal(model.reminderDue({ ...base, userData: done }, 23, 20), "");
-  assert.equal(model.reminderDue({ ...base, userData: null }, 23, 20), "", "first fetch still running");
-  assert.equal(model.reminderDue({ ...base, userData: pending, practicedToday: true }, 20, 20), "pending",
-    "live data wins over a history that may belong to another account");
-});
-
-test("reminderDue asks again before trusting an old answer", () => {
-  const base = { isStale: false, failed: false, hasHistory: true, practicedToday: false, answerAgeMs: 15 * 60 * 1000 };
-  assert.equal(model.reminderDue({ ...base, userData: { valid: true, streakExtendedToday: false } }, 20, 20), "refresh");
-  assert.equal(model.reminderDue({ ...base, userData: { valid: true, streakExtendedToday: true } }, 20, 20), "");
-  assert.equal(model.reminderDue({ ...base, userData: { valid: true, streakExtendedToday: false } }, 19, 20), "");
-});
-
-test("reminderDue retries an old failure before the offline reminder", () => {
-  const stale = { valid: true, streakExtendedToday: false };
-  const base = { isStale: true, failed: true, hasHistory: true, practicedToday: false, userData: stale };
-  assert.equal(model.reminderDue({ ...base, answerAgeMs: 15 * 60 * 1000 }, 20, 20), "refresh");
-  assert.equal(model.reminderDue({ ...base, answerAgeMs: 0 }, 20, 20), "offline", "the retry failed too");
-  assert.equal(model.reminderDue({ ...base, answerAgeMs: 15 * 60 * 1000, practicedToday: true }, 20, 20), "");
-  assert.equal(model.reminderDue({ ...base, answerAgeMs: 15 * 60 * 1000 }, 19, 20), "");
-});
-
-test("reminderDue while offline", () => {
-  const stale = { valid: true, streakExtendedToday: false };
-  const base = { isStale: true, failed: true, hasHistory: true, practicedToday: false };
-  assert.equal(model.reminderDue({ ...base, userData: stale }, 20, 20), "offline");
-  assert.equal(model.reminderDue({ ...base, userData: stale, practicedToday: true }, 20, 20), "");
-  assert.equal(model.reminderDue({ ...base, isStale: false, userData: { valid: false } }, 20, 20), "offline");
-  assert.equal(model.reminderDue({ ...base, isStale: false, hasHistory: false, userData: { valid: false } }, 20, 20), "");
-  assert.equal(model.reminderDue({ ...base, isStale: false, userData: { valid: false, needsUsername: true } }, 20, 20), "");
 });
 
 test("findWidgetEntry looks in every bar section", () => {
@@ -483,4 +445,23 @@ test("helpRows include every verb with arg hints", () => {
   const names = rows.map((r) => r.name);
   assert.ok(names.some((n) => n.startsWith("goal <number>")));
   assert.ok(names.some((n) => n.startsWith("username <name>")));
+});
+test("coach commands reach the service and return its words", () => {
+  const asked = [];
+  const service = Object.fromEntries(["remindLater", "skipToday", "resumeToday"].map((name) =>
+    [name, () => { asked.push(name); return name + " reply"; }]));
+  for (const [line, name] of [["later", "remindLater"], ["snooze", "remindLater"], ["skip", "skipToday"],
+    ["not-today", "skipToday"], ["resume", "resumeToday"]]) {
+    const parsed = commands.parse(line, {});
+    assert.equal(parsed.ok, true, line);
+    assert.equal(commands.execute(service, parsed), name + " reply");
+    assert.equal(asked.pop(), name);
+  }
+});
+
+test("abbreviations never reach the commands that change reminders", () => {
+  assert.equal(commands.parse("s", {}).verb, "refresh");
+  assert.equal(commands.parse("re", {}).verb, "refresh");
+  for (const short of ["sk", "res", "lat"]) assert.notEqual(commands.parse(short, {}).ok && commands.parse(short, {}).verb, "skip");
+  assert.equal(commands.parse("ski", {}).ok, false);
 });

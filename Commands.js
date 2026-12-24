@@ -138,6 +138,21 @@ var VERBS = [
 
   { name: "quit", aliases: ["q", "close", "exit"], hint: "Close the overlay", ui: "close",
     preview: function() { return "Close" }
+  },
+
+  { name: "later", exact: true, aliases: ["snooze"], hint: "Remind me in 30 minutes",
+    preview: function() { return "Remind me in 30 minutes" },
+    run: function(s) { return s.remindLater() }
+  },
+
+  { name: "skip", exact: true, aliases: ["not-today"], hint: "No more reminders today",
+    preview: function() { return "No more reminders today" },
+    run: function(s) { return s.skipToday() }
+  },
+
+  { name: "resume", exact: true, aliases: ["remind"], hint: "Turn today's reminders back on",
+    preview: function() { return "Turn today's reminders back on" },
+    run: function(s) { return s.resumeToday() }
   }
 ]
 
@@ -159,6 +174,8 @@ function score(query, candidate) {
 }
 
 function verbScore(query, verb) {
+  // Silencing reminders by accident is worse than typing the whole word.
+  if (verb.exact && [verb.name].concat(verb.aliases).indexOf(String(query).toLowerCase()) < 0) return 0
   var best = score(query, verb.name)
   for (var i = 0; i < verb.aliases.length; i++) {
     var s = score(query, verb.aliases[i])

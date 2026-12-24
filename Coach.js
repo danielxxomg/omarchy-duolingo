@@ -32,6 +32,10 @@ function lessonStatus(input) {
   return input.doneInHistory ? "done" : "unknown"
 }
 
+function isMilestone(streak) {
+  return [7, 14, 30, 50].indexOf(streak) >= 0 || (streak > 0 && (streak % 100 === 0 || streak % 365 === 0))
+}
+
 // ---------------------------------------------------------------------------
 // State saved between restarts; it only means something on its own day
 

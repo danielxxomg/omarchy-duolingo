@@ -1,10 +1,14 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import qs.Commons
+import qs.Commons as Commons
 import "Model.js" as Model
+import "Coach.js" as Coach
+import "Settings.js" as Settings
+import "Strings.js" as Strings
 import "Commands.js" as Commands
 
+// Owns the data, the history and the day's plan. Coach.js decides; this runs it.
 Item {
   id: root
   visible: false
@@ -13,37 +17,34 @@ Item {
   property var manifest: null
   property var widgetSettings: ({})
 
-  function widgetSetting(name, fallback) {
-    var value = widgetSettings ? widgetSettings[name] : undefined
-    return value === undefined || value === null ? fallback : value
-  }
+  readonly property var prefs: Settings.read(root.widgetSettings)
+  readonly property string configuredUsername: prefs.username
+  readonly property bool autoDetect: prefs.autoDetect
+  readonly property int refreshMinutes: prefs.refreshMinutes
+  readonly property bool remindersEnabled: prefs.remindersEnabled
+  readonly property int remindHour: prefs.remindHour
+  readonly property int goalXp: prefs.goalXp
+  readonly property bool reducedMotion: prefs.reducedMotion
+  readonly property bool showXp: prefs.showXp
 
-  readonly property string configuredUsername: String(widgetSetting("username", ""))
-  readonly property bool autoDetect: widgetSetting("autoDetect", false) === true
-  readonly property int refreshMinutes: Math.max(5, parseInt(widgetSetting("refreshMinutes", 15), 10) || 15)
-  readonly property bool remindersEnabled: widgetSetting("remindersEnabled", true) !== false
-  readonly property int remindHour: Util.clamp(parseInt(widgetSetting("remindHour", 20), 10) || 20, 0, 23)
-  readonly property int goalXp: Util.clamp(Math.round(Number(widgetSetting("goalXp", 50))) || 50, 10, 1000)
-  readonly property bool reducedMotion: widgetSetting("reducedMotion", false) === true
-  readonly property bool showXp: widgetSetting("showXp", false) === true
+  // Shells before I18n: follow the system locale.
+  readonly property string language: Strings.pickLanguage(Commons.I18n ? Commons.I18n.language : Qt.locale().name)
+  readonly property bool twelveHour: /ap/i.test(Qt.locale().timeFormat(Locale.ShortFormat))
 
   readonly property string pluginDir: decodeURIComponent(Qt.resolvedUrl(".").toString().replace(/^file:\/\//, "").replace(/\/$/, ""))
   readonly property string iconPath: pluginDir + "/assets/duo.png"
-
-  readonly property string stateDir: Quickshell.env("HOME") + "/.local/state/duolingo"
-  readonly property string stateFilePath: stateDir + "/history.json"
   readonly property int maxStateBytes: 262144
 
   property var userData: null
   property string lastError: ""
   property bool fetching: false
   property bool isStale: false
-  property bool notifiedToday: false
-  property string lastNotifiedDate: ""
-  property string currentDay: Model.dayKey(new Date())
   property string fetchedAccount: ""
   property bool refreshQueued: false
   property double answeredAt: 0
+
+  property string currentDay: Model.dayKey(new Date())
+  property int currentMinute: root.minuteOfDay()
 
   property var history: Model.emptyHistory()
   property bool historyLoaded: false
@@ -52,18 +53,159 @@ Item {
   property int writingRev: 0
   property bool dead: false
 
-  readonly property int xpToday: Model.xpToday(root.userData, root.history)
+  // This account's days only: switching accounts must not change today.
+  readonly property var accountHistory: Model.historyFor(root.history,
+    root.userData && root.userData.valid ? root.userData.username : root.configuredUsername)
+  readonly property int xpToday: Model.xpToday(root.userData, root.accountHistory)
   readonly property var weekHistory: {
     root.currentDay // a new day moves the strip even when the history did not change
-    return Model.weekHistory(root.history)
+    return Model.weekHistory(root.accountHistory)
   }
   readonly property real goalFraction: Model.fraction(root.xpToday, root.goalXp)
   readonly property bool goalMet: root.xpToday >= root.goalXp
 
-  onWidgetSettingsChanged: {
-    // Timer interval binding is declarative but may not restart; update explicitly
-    refreshTimer.interval = root.refreshMinutes * 60 * 1000
+  // ---------------------------------------------------------------- the day's plan
+
+  property var coachState: Coach.stateFor(null, root.currentDay)
+  readonly property int remindAt: Coach.remindMinute({
+    auto: root.prefs.remindAuto, hour: root.remindHour, days: root.history.days, today: root.currentDay })
+  readonly property string lessonStatus: Coach.lessonStatus({
+    userData: root.userData, isStale: root.isStale,
+    doneInHistory: Model.practicedToday(root.accountHistory, root.currentDay) })
+  // Coach.decide phases: what the bar and the panel show.
+  readonly property string phase: root.plan(0).phase
+
+  // When the lesson was last seen pending today, or -1.
+  property int pendingMinute: -1
+  // The message being sent, and until when Do Not Disturb holds the next try.
+  property string sending: ""
+  property int heldUntil: 0
+  property string notificationId: "0"
+
+  signal lessonCompleted(int streak, bool milestone)
+
+  function minuteOfDay() {
+    var now = new Date()
+    return now.getHours() * 60 + now.getMinutes()
   }
+
+  function plan(answerAgeMs) {
+    return Coach.decide({ minute: root.currentMinute, status: root.lessonStatus, remindAt: root.remindAt,
+      state: root.coachState, answerAgeMs: answerAgeMs })
+  }
+
+  function setCoachState(next) {
+    root.coachState = next
+    root.saveHistory()
+  }
+
+  function checkCoach() {
+    // While a request runs, its answer decides; it calls this again.
+    if (!root.remindersEnabled || !root.historyLoaded || root.fetching) return
+    if (root.practicing || root.sending !== "" || root.currentMinute < root.heldUntil) return
+    var send = root.plan(Date.now() - root.answeredAt).send
+    if (send === "refresh") root.refresh()
+    else if (send !== "") root.remind(send)
+  }
+
+  function say(key) { return Strings.t(root.language, key) }
+
+  function remind(message) {
+    root.sending = message
+    var streak = root.userData && root.userData.valid ? root.userData.streak : 0
+    reminderProc.command = [root.pluginDir + "/bin/notify.sh", root.iconPath, root.notificationId,
+      root.say(message + ".title"), Strings.tn(root.language, message + ".body", streak),
+      root.say("action.practice"), root.say("action.later"), root.say("action.skip")]
+    reminderProc.running = true
+  }
+
+  // A later message replaces an earlier one that is still on screen.
+  function keepNotificationId(output) {
+    var id = output.trim()
+    if (/^\d+$/.test(id)) root.notificationId = id
+  }
+
+  function reminderFinished(code) {
+    var message = root.sending
+    root.sending = ""
+    if (code === 10) root.heldUntil = root.currentMinute + 15 // Do Not Disturb: the bar still shows it
+    else root.setCoachState(Coach.markSent(root.coachState, message))
+  }
+
+  function remindLater() {
+    if (root.lessonStatus === "done") return root.say("reply.done")
+    root.setCoachState(Coach.snooze(root.coachState, root.minuteOfDay()))
+    root.heldUntil = 0
+    return Strings.t(root.language, "reply.later",
+      Strings.formatMinute(Math.max(root.coachState.snoozedUntil, root.remindAt), root.twelveHour))
+  }
+
+  function skipToday() {
+    if (root.lessonStatus === "done") return root.say("reply.done")
+    root.setCoachState(Coach.skip(root.coachState))
+    return root.say("reply.skip")
+  }
+
+  function resumeToday() {
+    root.setCoachState(Coach.resume(root.coachState))
+    return root.say("reply.resume")
+  }
+
+  // ---------------------------------------------------------------- practice session
+
+  // Duolingo is asked every minute until the lesson shows up or time runs out.
+  readonly property int sessionMinutes: 45
+  readonly property bool practicing: sessionTimer.running
+  property double sessionEndsAt: 0
+
+  function launchDuolingo() {
+    launchProc.command = [root.pluginDir + "/bin/launch-duo.sh"]
+    launchProc.running = true
+    if (root.lessonStatus === "done" || root.lessonStatus === "setup") return
+    root.sessionEndsAt = Date.now() + root.sessionMinutes * 60 * 1000
+    sessionTimer.restart()
+  }
+
+  Timer {
+    id: sessionTimer
+    interval: 60 * 1000
+    repeat: true
+    onTriggered: {
+      if (Date.now() < root.sessionEndsAt) {
+        root.refresh()
+        return
+      }
+      sessionTimer.stop()
+      root.checkCoach()
+    }
+  }
+
+  // A live answer: save it, and notice the lesson being completed.
+  function recordAnswer(data) {
+    var minute = root.minuteOfDay()
+    var completed = data.streakExtendedToday && root.pendingMinute >= 0
+    var practicedAt = !completed ? -1 : Coach.practiceMinute({ minute: minute, pendingMinute: root.pendingMinute,
+      prompted: root.coachState.reminded, remindAt: root.remindAt })
+    root.pendingMinute = data.streakExtendedToday ? -1 : minute
+    root.history = Model.recordDay(root.history, data, root.currentDay, practicedAt)
+    root.saveHistory()
+    if (completed) root.celebrate(data.streak)
+    else if (data.streakExtendedToday) sessionTimer.stop()
+  }
+
+  function celebrate(streak) {
+    var expected = root.practicing || root.remindersEnabled
+    var milestone = Coach.isMilestone(streak)
+    sessionTimer.stop()
+    root.lessonCompleted(streak, milestone)
+    if (!expected) return
+    var title = milestone ? Strings.t(root.language, "milestone.title", streak) : root.say("done.title")
+    var body = milestone ? root.say("milestone.body") : Strings.tn(root.language, "done.body", streak)
+    celebrationProc.command = [root.pluginDir + "/bin/notify.sh", root.iconPath, root.notificationId, title, body]
+    celebrationProc.running = true
+  }
+
+  // ---------------------------------------------------------------- asking Duolingo
 
   // The host sets `shell`, and the bar its settings, after this service is
   // built. Asking before then would ask about no account at all.
@@ -72,7 +214,7 @@ Item {
   onAutoDetectChanged: Qt.callLater(root.refreshIfAccountChanged)
 
   function accountKey() {
-    return root.configuredUsername.trim() + "|" + root.autoDetect
+    return root.configuredUsername + "|" + root.autoDetect
   }
 
   function refreshIfAccountChanged() {
@@ -84,34 +226,46 @@ Item {
       root.refreshQueued = root.refreshQueued || root.accountKey() !== root.fetchedAccount
       return
     }
+    if (root.accountKey() !== root.fetchedAccount) root.pendingMinute = -1
     root.fetching = true
     root.fetchedAccount = root.accountKey()
-    var user = (root.configuredUsername || "").trim()
-    if (user !== "") {
-      fetchProc.command = [root.pluginDir + "/bin/fetch-duo.py", user]
-    } else if (!root.autoDetect) {
-      fetchProc.command = [root.pluginDir + "/bin/fetch-duo.py", "--no-detect"]
-    } else {
-      fetchProc.command = [root.pluginDir + "/bin/fetch-duo.py"]
-    }
+    var command = [root.pluginDir + "/bin/fetch-duo.py"]
+    if (root.configuredUsername !== "") command.push(root.configuredUsername)
+    else if (!root.autoDetect) command.push("--no-detect")
+    fetchProc.command = command
     fetchProc.running = true
   }
 
-  function launchDuolingo() {
-    launchProc.command = [root.pluginDir + "/bin/launch-duo.sh"]
-    launchProc.running = true
+  function handleAnswer(raw) {
+    root.fetching = false
+    root.answeredAt = Date.now()
+    root.updateClock()
+    var result = Model.applyFetch(root.userData, Model.parseUserData(raw), root.configuredUsername)
+    root.userData = result.userData
+    root.isStale = result.isStale
+    root.lastError = result.lastError
+    if (result.record) root.recordAnswer(result.userData)
+    root.checkCoach()
   }
 
-  // ---------------------------------------------------------------- settings IPC
+  // A lesson done yesterday must not still read as done after midnight.
+  // Returns whether the day changed.
+  function updateClock() {
+    var today = Model.dayKey(new Date())
+    root.currentMinute = root.minuteOfDay()
+    if (today === root.currentDay) return false
+    root.currentDay = today
+    root.coachState = Coach.stateFor(root.coachState, today)
+    root.pendingMinute = -1
+    root.heldUntil = 0
+    if (root.userData && root.userData.valid) root.userData = Model.withDay(root.userData, today)
+    return true
+  }
+
+  // ---------------------------------------------------------------- settings and commands
 
   function setSettings(values) {
-    var entry = { id: "user.duolingo" }
-    for (var k in root.widgetSettings) if (k !== "id") entry[k] = root.widgetSettings[k]
-    for (var key in values) {
-      if (values[key] === undefined) delete entry[key]
-      else entry[key] = values[key]
-    }
-    if (entry.username !== undefined) entry.username = String(entry.username).trim()
+    var entry = Settings.merge(root.widgetSettings, values)
     root.widgetSettings = entry
     if (root.shell && typeof root.shell.updateEntryInline === "function")
       root.shell.updateEntryInline("user.duolingo", entry)
@@ -128,10 +282,7 @@ Item {
 
   function persistUsername(name) { setUsername(name) }
 
-  function setGoal(n) {
-    var v = Util.clamp(Math.round(Number(n)) || 50, 10, 1000)
-    setSetting("goalXp", v)
-  }
+  function setGoal(n) { setSetting("goalXp", n) }
 
   signal requestPanelToggle()
   signal requestPanelOpen()
@@ -150,84 +301,6 @@ Item {
     if (root.shell && typeof root.shell.toggle === "function") root.shell.toggle("user.duolingo", "{}")
   }
 
-  function checkReminder() {
-    // While a request runs, its answer decides; it calls this again.
-    if (!root.remindersEnabled || !root.historyLoaded || root.fetching) return
-    var today = Model.dayKey(new Date())
-    if (root.lastNotifiedDate !== today) {
-      root.notifiedToday = false
-      root.lastNotifiedDate = today
-    }
-    if (root.notifiedToday) return
-
-    var days = root.history && root.history.days ? root.history.days : {}
-    var due = Model.reminderDue({
-      userData: root.userData,
-      isStale: root.isStale,
-      failed: root.lastError !== "",
-      hasHistory: Object.keys(days).length > 0,
-      practicedToday: !!days[today] && days[today].streakExtendedToday === true,
-      answerAgeMs: Date.now() - root.answeredAt
-    }, new Date().getHours(), root.remindHour)
-    if (due === "") return
-    if (due === "refresh") {
-      root.refresh()
-      return
-    }
-
-    root.notifiedToday = true
-    if (due === "offline")
-      root.notify("Duolingo streak pending — offline",
-        "Your streak may be at risk. Complete a lesson soon to keep your streak alive.")
-    else
-      root.notify("Duolingo streak reminder",
-        "You haven't completed your daily lesson today. Keep your " + root.userData.streak + "-day streak alive!")
-  }
-
-  function notify(title, body) {
-    notifyProc.command = ["notify-send", "-a", "Duolingo", "-u", "normal", "-i", root.iconPath,
-      "-h", "string:x-canonical-private-synchronous:duolingo", title, body]
-    notifyProc.running = true
-  }
-
-  // A lesson done yesterday must not still read as done after midnight.
-  function checkNewDay() {
-    var today = Model.dayKey(new Date())
-    if (today === root.currentDay) return
-    root.currentDay = today
-    if (root.userData && root.userData.valid) root.userData = Model.withDay(root.userData, today)
-    root.refresh()
-  }
-
-  function updateHistory(data) {
-    if (!data || !data.valid) return
-    var todayKey = Model.dayKey(new Date())
-    var h = root.history
-    if (!h || !h.days) h = Model.emptyHistory()
-    // Deep copy days to avoid mutating binding directly
-    var days = {}
-    for (var k in h.days) days[k] = h.days[k]
-    var coursesMap = {}
-    if (data.courses && data.courses.length) {
-      for (var i = 0; i < data.courses.length; i++) {
-        var c = data.courses[i]
-        var lang = c.learningLanguage || c.title || String(i)
-        coursesMap[lang] = { xp: c.xp || 0, crowns: c.crowns || 0 }
-      }
-    }
-    var existing = days[todayKey]
-    if (!existing) {
-      days[todayKey] = { streak: data.streak, totalXp: data.totalXp, firstTotalXp: data.totalXp, courses: coursesMap, streakExtendedToday: data.streakExtendedToday === true }
-    } else {
-      var first = existing.firstTotalXp !== undefined ? existing.firstTotalXp : existing.totalXp
-      days[todayKey] = { streak: data.streak, totalXp: data.totalXp, firstTotalXp: first, courses: coursesMap, streakExtendedToday: data.streakExtendedToday === true }
-    }
-    days = Model.pruneHistory(days, todayKey)
-    var next = { rev: h.rev || 0, days: days, updatedAt: new Date().toISOString() }
-    root.history = JSON.parse(JSON.stringify(next))
-    saveHistory()
-  }
-
   function loadInitialBarConfig() {
     if (!root.shell) return
     var entry = Model.findWidgetEntry(root.shell.barConfig)
@@ -242,24 +315,20 @@ Item {
   Component.onDestruction: root.dead = true
 
   Timer {
-    id: refreshTimer
     interval: root.refreshMinutes * 60 * 1000
     running: true
     repeat: true
-    onTriggered: {
-      root.refresh()
-      root.checkReminder()
-    }
+    onTriggered: root.refresh()
   }
 
   Timer {
-    id: reminderTick
-    interval: 5 * 60 * 1000
+    id: clock
+    interval: 30 * 1000
     running: true
     repeat: true
     onTriggered: {
-      root.checkNewDay()
-      root.checkReminder()
+      if (root.updateClock()) root.refresh()
+      root.checkCoach()
     }
   }
 
@@ -269,16 +338,7 @@ Item {
       waitForEnd: true
       onStreamFinished: {
         // The account changed meanwhile: this answer is about the previous one.
-        if (root.refreshQueued) return
-        root.fetching = false
-        root.answeredAt = Date.now()
-        var raw = String(text || "").trim()
-        var result = Model.applyFetch(root.userData, Model.parseUserData(raw), root.configuredUsername.trim())
-        root.userData = result.userData
-        root.isStale = result.isStale
-        root.lastError = result.lastError
-        if (result.record) root.updateHistory(result.userData)
-        root.checkReminder()
+        if (!root.refreshQueued) root.handleAnswer(String(text || "").trim())
       }
     }
     onExited: {
@@ -289,12 +349,17 @@ Item {
   }
 
   Process {
-    id: notifyProc
+    id: reminderProc
+    stdout: StdioCollector { onStreamFinished: root.keepNotificationId(text) }
+    onExited: function(code) { root.reminderFinished(code) }
   }
 
   Process {
-    id: launchProc
+    id: celebrationProc
+    stdout: StdioCollector { onStreamFinished: root.keepNotificationId(text) }
   }
+
+  Process { id: launchProc }
 
   // ---------------------------------------------------------------- persistence
   // History I/O is delegated to bin/state-io.py: the payload travels on
@@ -314,8 +379,9 @@ Item {
         root.diskRev = parsed && isFinite(Number(parsed.rev)) ? Math.max(0, Math.round(Number(parsed.rev))) : 0
         root.history = Model.normalizeHistory(parsed)
         root.historyLoaded = true
+        root.coachState = Coach.stateFor(root.history.coach, root.currentDay)
         if (root.saveQueued) { root.saveQueued = false; root.saveHistory() }
-        root.checkReminder()
+        root.checkCoach()
       }
     }
   }
@@ -360,6 +426,7 @@ Item {
     var payload = {
       rev: root.writingRev,
       days: (root.history && root.history.days) ? root.history.days : {},
+      coach: root.coachState,
       updatedAt: (root.history && root.history.updatedAt) ? root.history.updatedAt : new Date().toISOString()
     }
     root.pendingWritePayload = JSON.stringify(payload)

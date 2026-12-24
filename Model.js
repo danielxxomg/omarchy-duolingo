@@ -139,30 +139,9 @@ function applyFetch(previous, incoming, account) {
     return { userData: incoming, isStale: true, lastError: "Duolingo is unreachable", record: false }
   var error = incoming.error || "Failed to fetch Duolingo data"
   var asked = account || incoming.username || ""
-  var sameAccount = !asked || (!!previous && String(previous.username).toLowerCase() === asked.toLowerCase())
-  if (previous && previous.valid && sameAccount && !incoming.needsUsername)
+  if (previous && previous.valid && !incoming.needsUsername && (!asked || sameAccount(previous.username, asked)))
     return { userData: previous, isStale: true, lastError: error, record: false }
   return { userData: incoming, isStale: false, lastError: error, record: false }
-}
-
-// A lesson may have been done elsewhere since the last answer.
-var MAX_ANSWER_AGE_MS = 2 * 60 * 1000
-
-// What to do about today's reminder: send "pending", send "offline" (cannot
-// tell, so warn softly), "refresh" to ask Duolingo first, or "" for nothing.
-// state: { userData, isStale, failed, hasHistory, practicedToday, answerAgeMs }
-function reminderDue(state, hour, remindHour) {
-  var data = state.userData
-  var known = !!(data && data.valid)
-  if (hour < remindHour) return ""
-  if (known && data.streakExtendedToday) return ""
-  var due = "pending"
-  if (!known || state.isStale) {
-    if (state.practicedToday || !state.failed || (data && data.needsUsername)) return ""
-    if (!known && !state.hasHistory) return ""
-    due = "offline"
-  }
-  return state.answerAgeMs > MAX_ANSWER_AGE_MS ? "refresh" : due
 }
 
 // This widget's entry in the bar config, whichever section holds it.
@@ -222,7 +201,10 @@ function statusSummary(data) {
 
 // ---------------------------------------------------------------------------
 // History persistence (Service owns the file, Model owns the shape)
-// Schema: {"rev": N, "days": {"YYYY-MM-DD": {"streak": int, "totalXp": int, "courses": {"<lang>": {"xp": int, "crowns": int}}}}, "updatedAt": iso}
+// Schema: {"rev": N, "days": {"YYYY-MM-DD": {"account": name, "streak": int, "totalXp": int, "firstTotalXp": int,
+//   "courses": {"<lang>": {"xp": int, "crowns": int}}, "streakExtendedToday": bool, "practicedAt": minute of the day}},
+//   "coach": see Coach.stateFor, "updatedAt": iso}
+// "account" and "practicedAt" are absent when unknown.
 // Pruned to last 366 entries on each commit.
 
 var HISTORY_KEEP_DAYS = 366
@@ -281,13 +263,63 @@ function normalizeHistory(raw) {
       }
       var streakExtendedToday = day.streakExtendedToday === true
       out.days[key] = { streak: streak, totalXp: totalXp, firstTotalXp: firstTotalXp, courses: courses, streakExtendedToday: streakExtendedToday }
-      // keep minimal shape if firstTotalXp equals totalXp we still store it for clarity
+      if (cleanUsername(day.account)) out.days[key].account = day.account
+      if (isMinute(day.practicedAt)) out.days[key].practicedAt = day.practicedAt
     }
   }
+  if (isObject(raw.coach)) out.coach = raw.coach
   // Prune on normalize as safety; uses todayKey from latest day or today
   var todayK = dayKey(new Date())
   out.days = pruneHistory(out.days, todayK)
   return out
+}
+
+function isMinute(value) { return typeof value === "number" && value % 1 === 0 && value >= 0 && value < 24 * 60 }
+
+function sameAccount(a, b) { return String(a || "").toLowerCase() === String(b || "").toLowerCase() }
+
+// The history with this live answer as the snapshot of `today`. `practicedAt`
+// is the minute the lesson was done, or -1 when unknown.
+function recordDay(history, data, today, practicedAt) {
+  var days = {}
+  for (var key in history.days) {
+    days[key] = {}
+    for (var field in history.days[key]) days[key][field] = history.days[key][field]
+    // Days saved before 2.0 name no account; they belong to the one in use.
+    if (!days[key].account) days[key].account = data.username
+  }
+  var earlier = days[today] && sameAccount(days[today].account, data.username) ? days[today] : null
+  var courses = {}
+  for (var i = 0; i < data.courses.length; i++) {
+    var course = data.courses[i]
+    courses[course.learningLanguage || course.title || String(i)] = { xp: course.xp || 0, crowns: course.crowns || 0 }
+  }
+  days[today] = {
+    account: data.username,
+    streak: data.streak,
+    totalXp: data.totalXp,
+    firstTotalXp: earlier ? (earlier.firstTotalXp !== undefined ? earlier.firstTotalXp : earlier.totalXp) : data.totalXp,
+    courses: courses,
+    streakExtendedToday: data.streakExtendedToday === true
+  }
+  if (practicedAt < 0 && earlier && earlier.practicedAt !== undefined) practicedAt = earlier.practicedAt
+  if (practicedAt >= 0) days[today].practicedAt = practicedAt
+  return { rev: history.rev || 0, days: pruneHistory(days, today), updatedAt: new Date().toISOString() }
+}
+
+// The history without the days of other accounts.
+function historyFor(history, username) {
+  var days = {}
+  for (var key in history.days) {
+    var account = history.days[key].account
+    if (!username || !account || sameAccount(account, username)) days[key] = history.days[key]
+  }
+  return { rev: history.rev, days: days, updatedAt: history.updatedAt }
+}
+
+function practicedToday(history, today) {
+  var day = history && history.days ? history.days[today] : null
+  return !!day && day.streakExtendedToday === true
 }
 
 // xpToday: current totalXp minus latest snapshot with dayKey < today;
