@@ -41,6 +41,7 @@ Panel {
   readonly property real goalFraction: Model.fraction(xpToday, goalXp)
   readonly property var weekData: service ? service.weekHistory : Model.weekHistory(null)
   readonly property bool hasHistory: service && service.history && service.history.days && Object.keys(service.history.days).length > 0
+  readonly property string lastUsername: effectiveData && effectiveData.needsUsername ? effectiveData.lastUsername : ""
   readonly property bool hasConfiguredUsername: {
     var su = service ? String(service.configuredUsername || "").trim() : ""
     if (su !== "") return true
@@ -329,6 +330,7 @@ Panel {
 
             Text {
               id: statusText
+              textFormat: Text.PlainText
               width: parent.width
               text: {
                 var data = root.effectiveData
@@ -375,6 +377,7 @@ Panel {
                 color: chipMouse.containsMouse ? Qt.darker(root.accentColor, 1.1) : Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.16)
                 Text {
                   id: chipLabel
+                  textFormat: Text.PlainText
                   anchors.centerIn: parent
                   text: chip.label
                   color: root.accentColor
@@ -389,6 +392,12 @@ Panel {
                   cursorShape: Qt.PointingHandCursor
                   onClicked: chip.activated()
                 }
+              }
+
+              ActionChip {
+                visible: root.lastUsername !== ""
+                label: "Reconnect @" + root.lastUsername
+                onActivated: root.persistSettings({ username: root.lastUsername })
               }
 
               ActionChip {

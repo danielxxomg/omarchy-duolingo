@@ -21,6 +21,7 @@ BarWidget {
 
   readonly property var userData: service ? service.userData : null
   readonly property bool fetching: service ? service.fetching === true : false
+  readonly property bool stale: service ? service.isStale === true : false
   readonly property string lastError: service ? service.lastError : ""
   readonly property int xpToday: service ? service.xpToday : 0
   readonly property int goalXp: service ? service.goalXp : 50
@@ -106,7 +107,7 @@ BarWidget {
     fixedWidth: root.vertical ? -1 : Math.round(barRow.implicitWidth + Style.spaceReal(8.5) * 2)
     fixedHeight: root.vertical ? Style.bar.iconSlot : -1
     tooltipText: {
-      var base = Model.tooltipText(root.userData)
+      var base = Model.tooltipText(root.userData, root.stale)
       if (root.service && root.userData && root.userData.valid) {
         base += " · " + root.xpToday + " / " + root.goalXp + " XP today"
         if (root.service.goalMet) base += " — goal met"
@@ -155,18 +156,20 @@ BarWidget {
       // the streak is still pending).
       //
       // Pill states:
-      //   noData      gray  (0.10) — no data or not configured
+      //   unknown     gray  (0.22) — no data, not configured, or offline
       //   atRisk      urgent red, pulsing — goal unmet and < 3h to midnight
       //   goalMet     green solid (1.0) with soft glow
       //   inProgress  green tinted by progress fraction (0.14..0.55)
       readonly property bool hasData: root.userData && root.userData.valid
       readonly property bool streakDone: hasData && root.userData.streakExtendedToday === true
+      // Offline with no lesson seen today: the real state is unknown.
+      readonly property bool unknown: !hasData || (root.stale && !streakDone)
       readonly property int hoursToMidnight: 24 - root.currentHour
-      readonly property bool atRisk: hasData && !streakDone && barRow.hoursToMidnight < 3
+      readonly property bool atRisk: !unknown && !streakDone && barRow.hoursToMidnight < 3
       readonly property real goalFrac: hasData && root.goalXp > 0
                                        ? Math.max(0, Math.min(1, root.xpToday / root.goalXp)) : 0
       // Urgency ramps up as midnight approaches during the final 6 hours.
-      readonly property real urgency: hasData && !streakDone
+      readonly property real urgency: !unknown && !streakDone
                                       ? Math.max(0, Math.min(1, (6 - barRow.hoursToMidnight) / 6)) : 0
 
       Rectangle {
@@ -177,7 +180,7 @@ BarWidget {
         radius: height / 2
         border.width: 1
         border.color: {
-          if (!barRow.hasData) return Qt.rgba(0.5, 0.5, 0.5, 0.30)
+          if (barRow.unknown) return Qt.rgba(0.5, 0.5, 0.5, 0.30)
           if (barRow.streakDone) return "transparent"
           if (barRow.atRisk) return "transparent"
           return Qt.rgba(pillGreen.r, pillGreen.g, pillGreen.b, 0.35)
@@ -187,7 +190,7 @@ BarWidget {
         readonly property color pillUrgent: root.urgent
 
         color: {
-          if (!barRow.hasData) return Qt.rgba(0.5, 0.5, 0.5, 0.22)
+          if (barRow.unknown) return Qt.rgba(0.5, 0.5, 0.5, 0.22)
           if (barRow.streakDone) return Qt.rgba(pillGreen.r, pillGreen.g, pillGreen.b, 0.9)
           if (barRow.atRisk) return Qt.rgba(pillUrgent.r, pillUrgent.g, pillUrgent.b, 0.9)
           // Blend from transparent toward green as XP accumulates.

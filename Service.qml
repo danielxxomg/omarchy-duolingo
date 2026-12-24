@@ -40,7 +40,9 @@ Item {
   property bool isStale: false
   property bool notifiedToday: false
   property string lastNotifiedDate: ""
-  property string lastCatchUpDate: ""
+  property string currentDay: Model.dayKey(new Date())
+  property string fetchedAccount: ""
+  property bool refreshQueued: false
 
   property var history: Model.emptyHistory()
   property bool historyLoaded: false
@@ -59,9 +61,27 @@ Item {
     refreshTimer.interval = root.refreshMinutes * 60 * 1000
   }
 
+  // The host sets `shell`, and the bar its settings, after this service is
+  // built. Asking before then would ask about no account at all.
+  onShellChanged: loadInitialBarConfig()
+  onConfiguredUsernameChanged: Qt.callLater(root.refreshIfAccountChanged)
+  onAutoDetectChanged: Qt.callLater(root.refreshIfAccountChanged)
+
+  function accountKey() {
+    return root.configuredUsername.trim() + "|" + root.autoDetect
+  }
+
+  function refreshIfAccountChanged() {
+    if (root.accountKey() !== root.fetchedAccount) root.refresh()
+  }
+
   function refresh() {
-    if (fetchProc.running) return
+    if (fetchProc.running) {
+      root.refreshQueued = root.refreshQueued || root.accountKey() !== root.fetchedAccount
+      return
+    }
     root.fetching = true
+    root.fetchedAccount = root.accountKey()
     var user = (root.configuredUsername || "").trim()
     if (user !== "") {
       fetchProc.command = [root.pluginDir + "/bin/fetch-duo.py", user]
@@ -127,54 +147,46 @@ Item {
   }
 
   function checkReminder() {
-    if (!root.remindersEnabled || !root.userData || !root.userData.valid) return
-
-    var todayStr = Model.dayKey(new Date())
-
-    if (lastNotifiedDate !== todayStr) {
-      notifiedToday = false
-      lastNotifiedDate = todayStr
-    }
-
-    if (notifiedToday) return
-
-    var now = new Date()
-    if (now.getHours() >= root.remindHour && !root.userData.streakExtendedToday) {
-      notifiedToday = true
-      var title = "Duolingo streak reminder"
-      var body = "You haven't completed your daily lesson today. Keep your " + root.userData.streak + "-day streak alive!"
-      notifyProc.command = ["notify-send", "-a", "Duolingo", "-u", "normal", "-i", root.iconPath,
-        "-h", "string:x-canonical-private-synchronous:duolingo", title, body]
-      notifyProc.running = true
-    }
-  }
-
-  // Offline catch-up: PC off at remindHour + failed fetch should still warn once, using last known history state.
-  function checkOfflineCatchUp() {
-    if (!root.remindersEnabled) return
-    if (!root.historyLoaded) return
-    if (root.userData && root.userData.valid) return
-    var hasFailure = root.lastError !== "" || (root.userData && !root.userData.valid)
-    if (!hasFailure) return
-    var todayKey = Model.dayKey(new Date())
-    if (root.lastCatchUpDate === todayKey) return
-    if (root.lastNotifiedDate !== todayKey) {
+    if (!root.remindersEnabled || !root.historyLoaded) return
+    var today = Model.dayKey(new Date())
+    if (root.lastNotifiedDate !== today) {
       root.notifiedToday = false
-      root.lastNotifiedDate = todayKey
+      root.lastNotifiedDate = today
     }
     if (root.notifiedToday) return
-    var now = new Date()
-    if (now.getHours() < root.remindHour) return
-    var entry = root.history && root.history.days ? root.history.days[todayKey] : null
-    if (entry && entry.streakExtendedToday === true) return
-    root.lastCatchUpDate = todayKey
+
+    var days = root.history && root.history.days ? root.history.days : {}
+    var due = Model.reminderDue({
+      userData: root.userData,
+      isStale: root.isStale,
+      failed: root.lastError !== "",
+      hasHistory: Object.keys(days).length > 0,
+      practicedToday: !!days[today] && days[today].streakExtendedToday === true
+    }, new Date().getHours(), root.remindHour)
+    if (due === "") return
+
     root.notifiedToday = true
-    root.lastNotifiedDate = todayKey
-    var title = "Duolingo streak pending — offline"
-    var body = "Your streak may be at risk. Complete a lesson soon to keep your streak alive."
+    if (due === "offline")
+      root.notify("Duolingo streak pending — offline",
+        "Your streak may be at risk. Complete a lesson soon to keep your streak alive.")
+    else
+      root.notify("Duolingo streak reminder",
+        "You haven't completed your daily lesson today. Keep your " + root.userData.streak + "-day streak alive!")
+  }
+
+  function notify(title, body) {
     notifyProc.command = ["notify-send", "-a", "Duolingo", "-u", "normal", "-i", root.iconPath,
       "-h", "string:x-canonical-private-synchronous:duolingo", title, body]
     notifyProc.running = true
+  }
+
+  // A lesson done yesterday must not still read as done after midnight.
+  function checkNewDay() {
+    var today = Model.dayKey(new Date())
+    if (today === root.currentDay) return
+    root.currentDay = today
+    if (root.userData && root.userData.valid) root.userData = Model.withDay(root.userData, today)
+    root.refresh()
   }
 
   function updateHistory(data) {
@@ -207,44 +219,15 @@ Item {
   }
 
   function loadInitialBarConfig() {
-    if (!root.shell || !root.shell.barConfig) return
-    var cfg = root.shell.barConfig
-    var found = null
-    if (cfg.layout) {
-      var sections = ["left", "center", "right"]
-      for (var s = 0; s < sections.length; s++) {
-        var arr = cfg.layout[sections[s]]
-        if (Array.isArray(arr)) {
-          for (var i = 0; i < arr.length; i++) {
-            if (arr[i] && (arr[i].id === "user.duolingo" || arr[i].id === "duolingo")) {
-              found = arr[i]
-              break
-            }
-          }
-        }
-        if (found) break
-      }
-    }
-    if (!found && cfg.entries && (cfg.entries["user.duolingo"] || cfg.entries["duolingo"])) {
-      found = cfg.entries["user.duolingo"] || cfg.entries["duolingo"]
-    }
-    if (!found && Array.isArray(cfg.plugins)) {
-      for (var p = 0; p < cfg.plugins.length; p++) {
-        if (cfg.plugins[p] && (cfg.plugins[p].id === "user.duolingo" || cfg.plugins[p].id === "duolingo")) {
-          found = cfg.plugins[p]
-          break
-        }
-      }
-    }
-    if (found) {
-      root.widgetSettings = found
-    }
+    if (!root.shell) return
+    var entry = Model.findWidgetEntry(root.shell.barConfig)
+    if (entry) root.widgetSettings = entry
+    Qt.callLater(root.refreshIfAccountChanged)
   }
 
   Component.onCompleted: {
-    loadInitialBarConfig()
     loadHistory()
-    refresh()
+    loadInitialBarConfig()
   }
   Component.onDestruction: root.dead = true
 
@@ -264,7 +247,10 @@ Item {
     interval: 5 * 60 * 1000
     running: true
     repeat: true
-    onTriggered: root.checkReminder()
+    onTriggered: {
+      root.checkNewDay()
+      root.checkReminder()
+    }
   }
 
   Process {
@@ -272,30 +258,22 @@ Item {
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
+        // The account changed meanwhile: this answer is about the previous one.
+        if (root.refreshQueued) return
         root.fetching = false
         var raw = String(text || "").trim()
-        if (!raw) {
-          root.lastError = "Network error or user not found"
-          return
-        }
-        var data = Model.parseUserData(raw)
-        if (data.valid) {
-          root.userData = data
-          root.lastError = ""
-          root.isStale = false
-          root.updateHistory(data)
-          root.checkReminder()
-        } else {
-          // Keep previous valid data as stale if present
-          if (root.userData && root.userData.valid) {
-            root.isStale = true
-          } else {
-            root.userData = data
-            root.isStale = false
-          }
-          root.lastError = data.error || "Failed to fetch Duolingo data"
-        }
+        var result = Model.applyFetch(root.userData, Model.parseUserData(raw))
+        root.userData = result.userData
+        root.isStale = result.isStale
+        root.lastError = result.lastError
+        if (result.record) root.updateHistory(result.userData)
+        root.checkReminder()
       }
+    }
+    onExited: {
+      if (!root.refreshQueued) return
+      root.refreshQueued = false
+      Qt.callLater(root.refresh)
     }
   }
 
@@ -326,7 +304,7 @@ Item {
         root.history = Model.normalizeHistory(parsed)
         root.historyLoaded = true
         if (root.saveQueued) { root.saveQueued = false; root.saveHistory() }
-        root.checkOfflineCatchUp()
+        root.checkReminder()
       }
     }
   }

@@ -79,6 +79,7 @@ Item {
   readonly property string statusLine: {
     if (!ready) return "No data yet — run refresh or set your username"
     if (streakExtendedToday) return "Streak kept alive today"
+    if (service && service.isStale) return "Offline — showing last saved data"
     return "Daily lesson pending — keep your streak going"
   }
 
