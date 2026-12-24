@@ -114,7 +114,7 @@ Configure directly via the popup settings drawer (`s`) or in `~/.config/omarchy/
 | :--- | :--- | :--- | :--- |
 | `username` | string | `""` | Duolingo username (recommended). Leave empty only together with `autoDetect: true`. |
 | `autoDetect` | boolean | `false` | Opt-in local username scan, OFF by default. When true and `username` is empty, reads only the LevelDB Local Storage folders listed in the Privacy section and extracts only the `user.username` field. |
-| `refreshMinutes` | integer | `15` | Polling interval in minutes. Cached state loads instantly on cold boot. |
+| `refreshMinutes` | integer | `15` | Polling interval in minutes. If Duolingo cannot be reached, the last saved data is shown as offline. |
 | `showXp` | boolean | `false` | When true, renders Total XP on the bar instead of the streak count. |
 | `remindersEnabled` | boolean | `true` | Enables evening reminder notifications when streak is unfulfilled. |
 | `remindHour` | integer | `20` | Hour of day (0-23) to trigger the streak reminder. |

@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.3] - Unreleased
+
+### Fixed
+
+- **Completed lessons are detected again**: Duolingo's public answer has no "done today" flag, so the widget always showed the day as pending and the evening reminder was sent even after a lesson. The streak's end date is used instead, and "done" no longer lasts past midnight.
+- **Saved data is no longer shown as current**: without a username, or without a connection, the last saved answer looked live and was written to the history as a new day. It is now marked as offline, never recorded, and never shown for a different account.
+- **Data right after login**: the first request ran before the settings were available, so the bar showed saved data until the next refresh. It now asks as soon as the username is known.
+- **Omarchy 4.6**: colors work with Qt 6.12, and settings are found in every bar section, including the tray and both sides of the center.
+- **Profile picture**: the picture loads again; Duolingo now requires a size in its address.
+
+### Added
+
+- **One-click reconnect**: if your username is no longer set, the panel offers the last account it tracked.
+
 ## [1.5.2] - 2026-09-26
 
 ### Fixed
