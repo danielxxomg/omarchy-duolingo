@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Shapes
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 
@@ -13,8 +14,10 @@ BarWidget {
   readonly property bool showXp: setting("showXp", false) === true
   readonly property bool reducedMotion: setting("reducedMotion", false) === true
 
-  readonly property color accentColor: Color.accent || "#58cc02"
-  readonly property color urgent: bar ? bar.urgent : Color.urgent
+  readonly property color accentColor: Commons.Color.accent || "#58cc02"
+  readonly property color urgent: bar ? bar.urgent : Commons.Color.urgent
+  // Shells before barForeground only had foreground.
+  readonly property color barTextColor: bar ? (bar.barForeground || bar.foreground) : Commons.Color.foreground
 
   readonly property var userData: service ? service.userData : null
   readonly property bool fetching: service ? service.fetching === true : false
@@ -224,9 +227,8 @@ BarWidget {
             return String(root.userData.streak)
           }
           color: {
-            if (!barRow.hasData) return root.bar ? root.bar.foreground : Color.foreground
             if (barRow.streakDone || barRow.atRisk) return "#ffffff"
-            return root.bar ? root.bar.foreground : Color.foreground
+            return root.barTextColor
           }
           font.family: root.bar ? root.bar.fontFamily : Style.font.family
           font.pixelSize: Style.font.body

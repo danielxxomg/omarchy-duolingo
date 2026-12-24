@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Wayland
 import Quickshell.Hyprland
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 import "Commands.js" as Commands
@@ -24,9 +25,9 @@ Item {
   // ---------------------------------------------------------------- theming
 
   readonly property color ink: "white"
-  readonly property color background: Color.background
-  readonly property color accent: Color.accent || "#58cc02"
-  readonly property color urgent: Color.urgent
+  readonly property color background: Commons.Color.background
+  readonly property color accent: Commons.Color.accent || "#58cc02"
+  readonly property color urgent: Commons.Color.urgent
   readonly property color dim: Util.alpha(ink, 0.62)
   readonly property color faint: Util.alpha(ink, 0.42)
   readonly property color muted: Util.alpha(ink, 0.32)
