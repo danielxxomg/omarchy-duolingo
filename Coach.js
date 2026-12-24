@@ -76,6 +76,9 @@ function snooze(state, minute) {
 
 function skip(state) { return changed(state, { skipped: true }) }
 
+// Buttons of an old notification name the day it was sent.
+function isExpired(day, today) { return /^\d{4}-\d{2}-\d{2}$/.test(day || "") && day !== today }
+
 function resume(state) { return changed(state, { skipped: false }) }
 
 // ---------------------------------------------------------------------------

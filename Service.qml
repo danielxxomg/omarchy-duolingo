@@ -139,12 +139,9 @@ Item {
     else root.setCoachState(Coach.markSent(root.coachState, message))
   }
 
-  // Buttons of an old notification name its day; the others mean today.
-  function isForAnotherDay(day) { return !!day && day !== root.currentDay }
-
   function remindLater(day) {
-    root.updateClock()
-    if (root.isForAnotherDay(day)) return root.say("reply.expired")
+    root.followClock()
+    if (Coach.isExpired(day, root.currentDay)) return root.say("reply.expired")
     if (root.lessonStatus === "done") return root.say("reply.done")
     root.setCoachState(Coach.snooze(root.coachState, root.minuteOfDay()))
     root.heldUntil = 0
@@ -154,8 +151,8 @@ Item {
   }
 
   function skipToday(day) {
-    root.updateClock()
-    if (root.isForAnotherDay(day)) return root.say("reply.expired")
+    root.followClock()
+    if (Coach.isExpired(day, root.currentDay)) return root.say("reply.expired")
     if (root.lessonStatus === "done") return root.say("reply.done")
     root.setCoachState(Coach.skip(root.coachState))
     return root.say("reply.skip")
@@ -278,6 +275,8 @@ Item {
     return true
   }
 
+  function followClock() { if (root.updateClock()) root.refresh() }
+
   // ---------------------------------------------------------------- settings and commands
 
   function setSettings(values) {
@@ -337,7 +336,7 @@ Item {
     running: true
     repeat: true
     onTriggered: {
-      if (root.updateClock()) root.refresh()
+      root.followClock()
       root.checkCoach()
     }
   }

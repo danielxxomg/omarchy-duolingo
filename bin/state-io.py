@@ -58,6 +58,10 @@ def do_read(state_dir, state_name):
     sys.exit(0)
 
 
+def refuse_constant(name):
+    raise ValueError(name)  # Python reads NaN and Infinity; the plugin cannot
+
+
 def set_aside_damaged(dirfd, name):
     """Move a state file nobody can read out of the way, keeping its content.
 
@@ -69,7 +73,7 @@ def set_aside_damaged(dirfd, name):
     except (DuoIOError, OSError):
         return  # missing, or not a plain file: the write itself decides
     try:
-        readable = isinstance(json.loads(read_bounded(fd, MAX_STATE_BYTES)), dict)
+        readable = isinstance(json.loads(read_bounded(fd, MAX_STATE_BYTES), parse_constant=refuse_constant), dict)
     except (DuoIOError, ValueError):
         readable = False
     finally:

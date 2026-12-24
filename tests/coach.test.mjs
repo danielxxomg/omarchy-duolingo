@@ -5,7 +5,7 @@ import vm from "node:vm";
 
 const source = fs.readFileSync(new URL("../Coach.js", import.meta.url), "utf8").replace(".pragma library", "");
 const coach = vm.runInNewContext(`(() => { ${source}; return {
-  lessonStatus, isMilestone, stateFor, decide, markSent, snooze, skip, resume, remindMinute, practiceMinute } })()`);
+  lessonStatus, isExpired, isMilestone, stateFor, decide, markSent, snooze, skip, resume, remindMinute, practiceMinute } })()`);
 const same = (actual, expected, message) => assert.deepEqual(JSON.parse(JSON.stringify(actual)), expected, message);
 
 const DAY = "2026-12-24";
@@ -205,4 +205,9 @@ test("too late to snooze means nothing more today", () => {
   const late = coach.snooze(coach.markSent(fresh(), "lastCall"), at("23:58"));
   assert.equal(late.snoozedUntil, 0);
   assert.equal(decide("23:59", { state: late }).send, "");
+});
+
+test("only a button from another day is expired", () => {
+  assert.equal(coach.isExpired("2026-12-23", DAY), true);
+  for (const fine of [DAY, "", undefined, "today", "30"]) assert.equal(coach.isExpired(fine, DAY), false, String(fine));
 });

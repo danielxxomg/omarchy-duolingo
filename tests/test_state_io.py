@@ -62,7 +62,8 @@ class StateIoTest(unittest.TestCase):
 
     def test_damaged_state_is_set_aside_instead_of_blocking_every_save(self):
         path = os.path.join(self.dir, "history.json")
-        for damaged in ('{"rev": 90, "days": {},}', '{"rev": 90, "days": "' + "x" * 262144 + '"}', "[1]"):
+        for damaged in ('{"rev": 90, "days": {},}', '{"rev": 90, "days": "' + "x" * 262144 + '"}', "[1]",
+                        '{"rev": 90, "days": {"2026-01-01": {"totalXp": NaN}}}'):
             with open(path, "w") as f:
                 f.write(damaged)
             result = self.run_io("write", "1", stdin=b'{"rev": 1, "days": {}}')
