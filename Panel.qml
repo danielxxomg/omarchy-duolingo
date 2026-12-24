@@ -33,6 +33,7 @@ Panel {
     return notFound ? "notFound" : service.phase
   }
   readonly property bool pending: ["quiet", "nudge", "remind", "lastCall"].indexOf(face) >= 0
+  readonly property bool reminding: face === "remind" || face === "lastCall"
   readonly property bool needsAccount: face === "setup" || face === "notFound"
 
   readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
@@ -86,7 +87,7 @@ Panel {
         switch (key.toLowerCase()) {
         case "s": root.settingsOpen = !root.settingsOpen; break
         case "r": if (root.service) root.service.refresh(); break
-        case "m": if (root.pending) root.service.remindLater(); break
+        case "m": if (root.reminding) root.service.remindLater(); break
         case "n": if (root.pending) root.service.skipToday(); break
         case "q": root.close(); break
         }
@@ -231,7 +232,7 @@ Panel {
                 onClicked: root.practice()
               }
               Action {
-                visible: root.face === "remind" || root.face === "lastCall"
+                visible: root.reminding
                 text: root.say("action.later")
                 onClicked: root.service.remindLater()
               }
@@ -435,7 +436,7 @@ Panel {
         Label {
           visible: root.pending && !root.settingsOpen
           width: parent.width
-          text: root.say("panel.keys")
+          text: root.say(root.reminding ? "panel.keysReminded" : "panel.keys")
           color: root.dim
           font.pixelSize: Style.font.caption
           horizontalAlignment: Text.AlignHCenter
