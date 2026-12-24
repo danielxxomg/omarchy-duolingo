@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "id": "user.duolingo",
   "name": "Duolingo",
-  "version": "1.5.3",
+  "version": "2.0.0",
   "author": "danielxxomg",
   "license": "MIT",
-  "description": "Duolingo companion for Omarchy. Real-time daily streak monitor, multilingual progress breakdown, and smart evening streak reminders.",
+  "description": "A habit coach for Duolingo: one-click practice, friendly reminders at your usual hour, and a celebration when today's lesson is done.",
   "homepage": "https://github.com/danielxxomg/omarchy-duolingo",
   "repository": "https://github.com/danielxxomg/omarchy-duolingo",
   "keywords": [
@@ -72,13 +72,13 @@
       {
         "key": "remindersEnabled",
         "type": "boolean",
-        "label": "Evening reminder notifications",
+        "label": "Lesson reminders",
         "defaultValue": true
       },
       {
         "key": "remindHour",
         "type": "integer",
-        "label": "Reminder Hour (0-23)",
+        "label": "Reminder hour (0-23). 20 also means: learn my usual hour",
         "min": 0,
         "max": 23,
         "step": 1,
@@ -87,7 +87,7 @@
       {
         "key": "goalXp",
         "type": "integer",
-        "label": "Daily XP goal (XP needed to complete today)",
+        "label": "Daily XP goal",
         "min": 10,
         "max": 1000,
         "step": 10,

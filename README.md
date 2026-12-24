@@ -8,7 +8,7 @@
   <img src="preview.png" alt="Duolingo for Omarchy" width="760">
 </p>
 
-> Track your Duolingo streak in real-time on your status bar, monitor multilingual course progress, and get evening reminder notifications when your daily habit is at risk.
+> Track your Duolingo streak in real-time on your status bar, see your week and courses, and get a friendly reminder at the hour you usually study.
 
 ## Screenshots
 
@@ -39,29 +39,35 @@ omarchy-shell user.duolingo status
 
 ## What It Does
 
-| Component | Behavior |
+A small coach on your bar that helps you do one lesson a day.
+
+1. **It nudges.** An hour before your lesson time the pill changes color and Duo hops now and then.
+2. **It reminds, once.** At your hour, a notification with **Practice**, **In 30 min** and **Not today**. If the day is ending, one last call at 22:00.
+3. **You practice.** One click opens Duolingo. The plugin watches for the lesson, so there is nothing to mark by hand.
+4. **It celebrates.** When the lesson is detected, Duo does a flip.
+
+| Good to know | |
 | :--- | :--- |
-| **Bar Pill (`BarWidget.qml`)** | Shows the streak number (e.g. `45`). Accent green when today is done, amber when pending. Tooltip includes daily goal progress. |
-| **Popup Panel (`Panel.qml`)** | Today goal bar (XP today vs goal), 7-day week strip, full course breakdown with language flags and XP bars, and one-click practice launch. Settings face covers all options; `?` reveals keyboard shortcuts. |
-| **Background Daemon (`Service.qml`)** | Persists daily snapshots to `~/.local/state/duolingo/history.json`, fires desktop notification at the configured hour if your lesson is still pending. |
-| **Zero-Config (`bin/detect-user.py`)** | Reads your local Duolingo desktop or browser session to resolve your username with 0 manual steps. |
-| **Universal Launcher (`bin/launch-duo.sh`)** | Launches native AUR binary, Flatpak DL-Desktop, Omarchy WebApp, or default browser fallback. |
+| **Your usual hour** | Reminders start at 20:00. After seven days of practice they move to the hour you usually study, learned on your computer. Pick an hour yourself and it stays there. |
+| **Not today** | Silences the rest of the day, last call included. `resume` undoes it. |
+| **Do Not Disturb** | Only the bar changes. |
+| **Offline** | The last saved data is shown as such, never as current. |
+| **Languages** | English and Spanish, following the language of Omarchy. To add one, copy a block in `Strings.js`. |
+| **Goal** | One lesson a day. XP is shown as a secondary, approximate number. |
 
 ---
 
 ## Controls & Shortcuts
 
-| Context | Action | Key / Gesture |
+| Where | Action | Key / Gesture |
 | :--- | :--- | :--- |
-| **Status Bar** | Open/close popup panel | `Left Click` |
-| **Status Bar** | Launch Duolingo app directly | `Right Click` |
-| **Status Bar** | Force refresh stats | `Middle Click` |
-| **Popup Panel** | Navigate between courses | `j` / `k` or `Arrow Keys` |
-| **Popup Panel** | Start practicing active course | `Enter` |
-| **Popup Panel** | Refresh stats from API | `r` |
-| **Popup Panel** | Open settings drawer | `s` |
-| **Popup Panel** | Toggle shortcuts help | `?` |
-| **Popup Panel** | Close popup | `Esc` or `q` |
+| Bar | Open or close the panel | Left click |
+| Bar | Practice | Right click |
+| Bar | Refresh | Middle click |
+| Panel | Practice | `Enter` |
+| Panel | In 30 minutes, not today | `l`, `n` |
+| Panel | Refresh, settings | `r`, `s` |
+| Panel | Close | `Esc` or `q` |
 
 ---
 
@@ -79,7 +85,7 @@ This plugin is designed as the status bar companion for all Duolingo tools avail
 
 ## Configuration (`~/.config/omarchy/shell.json`)
 
-Configure directly via the popup settings drawer (`s`) or in `~/.config/omarchy/shell.json`:
+Configure it in the panel (`s`) or in `~/.config/omarchy/shell.json`:
 
 ```json
 {
@@ -109,10 +115,11 @@ Configure directly via the popup settings drawer (`s`) or in `~/.config/omarchy/
 | `autoDetect` | boolean | `false` | Opt-in local username scan, OFF by default. When true and `username` is empty, reads only the LevelDB Local Storage folders listed in the Privacy section and extracts only the `user.username` field. |
 | `refreshMinutes` | integer | `15` | Polling interval in minutes. If Duolingo cannot be reached, the last saved data is shown as offline. |
 | `showXp` | boolean | `false` | When true, renders Total XP on the bar instead of the streak count. |
-| `remindersEnabled` | boolean | `true` | Enables evening reminder notifications when streak is unfulfilled. |
-| `remindHour` | integer | `20` | Hour of day (0-23) to trigger the streak reminder. |
-| `goalXp` | integer | `50` | Daily XP goal. Progress shown in panel and bar tooltip (`23 / 50 XP today`). |
-| `reducedMotion` | boolean | `false` | When true, disables panel animations for reduced motion. |
+| `remindersEnabled` | boolean | `true` | Lesson reminders. |
+| `remindHour` | integer | `20` | Reminder hour (0-23). |
+| `remindAuto` | boolean | | Learn your usual hour. When absent, it is on only while `remindHour` is 20. |
+| `goalXp` | integer | `50` | Daily XP goal, shown in the panel. |
+| `reducedMotion` | boolean | `false` | No hops, flips or color transitions. |
 
 ---
 
@@ -192,7 +199,7 @@ The plugin reads **no** Duolingo credentials, cookies, or tokens. What touches l
 **Local files the plugin writes**
 
 - `~/.local/state/duolingo/duolingo-cache.json` — normalized public stats (username, streak, XP, courses). Created `0600`.
-- `~/.local/state/duolingo/history.json` — daily streak/XP snapshots you generate while using the widget. Created `0600`.
+- `~/.local/state/duolingo/history.json` — daily streak and XP snapshots, the minute each lesson was detected (to learn your usual hour), and today's reminder state. Created `0600`.
 
 Both files live under your user account with `0600` permissions. Uninstalling the plugin does not delete them; remove `~/.local/state/duolingo/` manually if you want the data gone.
 

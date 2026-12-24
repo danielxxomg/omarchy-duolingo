@@ -19,7 +19,7 @@ function loadLibrary(name) {
   if (/^\.import\s+"Model\.js"\s+as\s+Model/m.test(src)) {
     src = src.replace(/^\.import\s+"Model\.js"\s+as\s+Model.*$/m, "const Model = __model;");
   }
-  new Function("__exports", "__model", src + "\n;Object.assign(__exports, { dayKey, pad2, FLAG_MAP, getLanguageFlag, parseUserData, memberYear, formatNumber, barText, tooltipText, statusSummary, emptyHistory, pruneHistory, normalizeHistory, xpToday, weekHistory, fraction })")(exports, model);
+  new Function("__exports", "__model", src + "\n;Object.assign(__exports, { dayKey, pad2, FLAG_MAP, getLanguageFlag, parseUserData, memberYear, formatNumber, statusSummary, emptyHistory, pruneHistory, normalizeHistory, xpToday, weekHistory, fraction })")(exports, model);
   return exports;
 }
 
@@ -34,7 +34,7 @@ function loadLibraryInto(exports, name) {
   src = src.replace(/^\.pragma library.*$/m, "");
   const fn = new Function("__exports", src + `
     ;Object.assign(__exports, { pad2, dayKey, FLAG_MAP, getLanguageFlag, parseUserData,
-      memberYear, formatNumber, barText, tooltipText, statusSummary, emptyHistory, keyToDate,
+      memberYear, formatNumber, statusSummary, emptyHistory, keyToDate,
       shiftDay, pruneHistory, normalizeHistory, xpToday, weekHistory, fraction,
       practicedOn, withDay, applyFetch, findWidgetEntry })`);
   fn(exports);
@@ -148,13 +148,6 @@ test("parseUserData reports a missing username and the last known one", () => {
 test("parseUserData drops an unsafe last username", () => {
   const r = model.parseUserData(JSON.stringify({ valid: false, error: "x", needsUsername: true, lastUsername: "<img src=x>" }));
   assert.equal(r.lastUsername, "");
-});
-
-test("tooltipText does not claim a pending lesson while offline", () => {
-  const data = model.parseUserData(JSON.stringify({ ...NORMALIZED, streakEndDate: YESTERDAY }));
-  assert.match(model.tooltipText(data, false), /Daily lesson pending/);
-  assert.match(model.tooltipText(data, true), /Offline, showing last saved data/);
-  assert.doesNotMatch(model.tooltipText(data, true), /pending/);
 });
 
 // --- Today's lesson and freshness -------------------------------------------
@@ -330,44 +323,9 @@ test("pruneHistory drops keys older than 366 days", () => {
 
 // --- Model presentation ------------------------------------------------------
 
-test("barText shows streak or xp", () => {
-  assert.equal(model.barText({ valid: true, streak: 7, totalXp: 1234 }, false), "7");
-  assert.equal(model.barText({ valid: true, streak: 7, totalXp: 1234 }, true), "1,234 XP");
-  assert.equal(model.barText({ valid: false }, false), "Duo");
-});
-
 test("formatNumber adds thousands separators", () => {
   assert.equal(model.formatNumber(1234567), "1,234,567");
   assert.equal(model.formatNumber(999), "999");
-});
-
-test("tooltipText formats streak, best streak, xp, and status", () => {
-  const withRecord = {
-    valid: true,
-    username: "emma_learn",
-    streak: 12,
-    longestStreak: 45,
-    streakExtendedToday: true,
-    totalXp: 5000,
-  };
-  const textRecord = model.tooltipText(withRecord);
-  assert.match(textRecord, /12 day streak \(best: 45d\)/);
-  assert.match(textRecord, /5,000 XP/);
-  assert.match(textRecord, /Streak completed for today/);
-
-  const withoutRecord = {
-    valid: true,
-    username: "emma_learn",
-    streak: 12,
-    longestStreak: 12,
-    streakExtendedToday: false,
-    totalXp: 5000,
-  };
-  const textNoRecord = model.tooltipText(withoutRecord);
-  assert.match(textNoRecord, /12 day streak ·/);
-  assert.doesNotMatch(textNoRecord, /\(best:/);
-
-  assert.equal(model.tooltipText(null), "Duolingo: Set your username in settings.");
 });
 
 // --- Commands grammar ---------------------------------------------------------

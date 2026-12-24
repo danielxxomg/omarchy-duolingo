@@ -178,21 +178,6 @@ function formatNumber(num) {
   return num.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",")
 }
 
-function barText(data, showXp) {
-  if (!data || !data.valid) return "Duo"
-  if (showXp) return formatNumber(data.totalXp) + " XP"
-  return String(data.streak)
-}
-
-function tooltipText(data, isStale) {
-  if (!data || !data.valid) return "Duolingo: Set your username in settings."
-  var status = data.streakExtendedToday ? "Streak completed for today"
-    : isStale ? "Offline, showing last saved data" : "Daily lesson pending"
-  var best = (data.longestStreak && data.longestStreak > data.streak) ? " (best: " + data.longestStreak + "d)" : ""
-  var since = data.streakStart ? " · since " + data.streakStart : ""
-  return "Duolingo (@" + data.username + ") · " + data.streak + " day streak" + best + since + " · " + formatNumber(data.totalXp) + " XP · " + status
-}
-
 function statusSummary(data) {
   if (!data || !data.valid) return "Duolingo: Disconnected or user not configured."
   var state = data.streakExtendedToday ? "Completed" : "Pending"

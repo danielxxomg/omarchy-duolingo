@@ -280,8 +280,6 @@ Item {
     setSetting("username", w)
   }
 
-  function persistUsername(name) { setUsername(name) }
-
   function setGoal(n) { setSetting("goalXp", n) }
 
   signal requestPanelToggle()

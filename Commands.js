@@ -64,7 +64,6 @@ var VERBS = [
       var w = String(a.word || a.rest || "").trim()
       if (!USERNAME_RE.test(w)) return "Username must match ^[A-Za-z0-9_.-]{2,25}$"
       if (s && typeof s.setUsername === "function") s.setUsername(w)
-      else if (s && typeof s.persistUsername === "function") s.persistUsername(w)
       return "Username set to @" + w
     },
     valid: function(a) { var w = String(a.word || a.rest || "").trim(); return USERNAME_RE.test(w) }
