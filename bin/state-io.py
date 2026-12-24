@@ -18,6 +18,7 @@ Usage:
 import json
 import os
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from duoio import (  # noqa: E402
@@ -57,6 +58,26 @@ def do_read(state_dir, state_name):
     sys.exit(0)
 
 
+def set_aside_damaged(dirfd, name):
+    """Move a state file nobody can read out of the way, keeping its content.
+
+    Its revision may still look newer than ours, which would refuse every save
+    from then on.
+    """
+    try:
+        fd = open_regular_nofollow(name, dir_fd=dirfd)
+    except (DuoIOError, OSError):
+        return  # missing, or not a plain file: the write itself decides
+    try:
+        readable = isinstance(json.loads(read_bounded(fd, MAX_STATE_BYTES)), dict)
+    except (DuoIOError, ValueError):
+        readable = False
+    finally:
+        os.close(fd)
+    if not readable:
+        os.rename(name, "history.damaged-%d.json" % time.time(), src_dir_fd=dirfd, dst_dir_fd=dirfd)
+
+
 def do_write(state_dir, state_name, rev, payload):
     if len(payload) > MAX_STATE_BYTES:
         sys.exit(2)
@@ -69,6 +90,7 @@ def do_write(state_dir, state_name, rev, payload):
         except OSError:
             sys.exit(1)
     try:
+        set_aside_damaged(dirfd, state_name)
         atomic_write_dirfd(dirfd, payload.decode("utf-8"), max_bytes=MAX_STATE_BYTES,
                            expect_rev_less_than=rev, name=state_name)
     except RevConflict:

@@ -35,6 +35,17 @@ test("values from 1.5 keep their meaning", () => {
     remindersEnabled: false, remindHour: 18, remindAuto: false, goalXp: 1000, reducedMotion: true });
 });
 
+test("hand-written values read as they did in 1.5", () => {
+  const read = (key, value) => settings.read({ [key]: value })[key];
+  assert.equal(read("refreshMinutes", 0), 15);
+  assert.equal(read("refreshMinutes", "30m"), 30);
+  assert.equal(read("refreshMinutes", -5), 5);
+  assert.equal(read("goalXp", 0), 50);
+  assert.equal(read("goalXp", "80"), 80);
+  assert.equal(read("remindHour", "18h"), 18);
+  assert.equal(read("remindHour", "0"), 0);
+});
+
 test("midnight is a valid reminder hour", () => {
   assert.equal(settings.read({ remindHour: 0 }).remindHour, 0);
   assert.equal(settings.read({ remindHour: 0 }).remindAuto, false);
@@ -43,7 +54,7 @@ test("midnight is a valid reminder hour", () => {
 test("the hour is learned unless one was chosen", () => {
   assert.equal(settings.read({ remindHour: 20 }).remindAuto, true, "1.5 default");
   assert.equal(settings.read({ remindHour: 20, remindAuto: false }).remindAuto, false);
-  assert.equal(settings.read({ remindHour: 18, remindAuto: true }).remindAuto, true);
+  assert.equal(settings.read({ remindHour: 18, remindAuto: true }).remindAuto, false, "an hour chosen elsewhere wins");
 });
 
 test("merge changes only what was asked and keeps foreign keys", () => {
@@ -57,7 +68,9 @@ test("merge changes only what was asked and keeps foreign keys", () => {
 
 test("choosing an hour stops learning it", () => {
   assert.equal(settings.merge({}, { remindHour: 20 }).remindAuto, false);
-  assert.equal(settings.merge({ remindAuto: false }, { remindAuto: true }).remindAuto, true);
+  const learning = settings.merge({ remindHour: 18, remindAuto: false }, { remindAuto: true });
+  assert.equal(settings.read(learning).remindAuto, true);
+  assert.deepEqual(plain(learning), { id: "user.duolingo" }, "nothing left that a later choice would fight");
   assert.equal("remindAuto" in settings.merge({}, { goalXp: 50 }), false);
 });
 

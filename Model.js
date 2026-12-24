@@ -65,6 +65,7 @@ function parseUserData(rawText) {
     failure.needsUsername = !!parsed && parsed.needsUsername === true
     failure.lastUsername = cleanUsername(parsed && parsed.lastUsername)
     failure.username = cleanUsername(parsed && parsed.username)
+    failure.notFound = /not found/i.test(failure.error)
     return failure
   }
 
@@ -92,7 +93,7 @@ function parseUserData(rawText) {
 }
 
 function invalidUserData(error) {
-  return { valid: false, error: error, needsUsername: false, lastUsername: "", username: "" }
+  return { valid: false, error: error, needsUsername: false, lastUsername: "", username: "", notFound: false }
 }
 
 function cleanUsername(value) { return USERNAME_RE.test(String(value || "")) ? String(value) : "" }
@@ -290,6 +291,20 @@ function recordDay(history, data, today, practicedAt) {
   if (practicedAt < 0 && earlier && earlier.practicedAt !== undefined) practicedAt = earlier.practicedAt
   if (practicedAt >= 0) days[today].practicedAt = practicedAt
   return { rev: history.rev || 0, days: pruneHistory(days, today), updatedAt: new Date().toISOString() }
+}
+
+// The history as it can be saved: when it is too large, the oldest days lose
+// their course details, never their streak or XP.
+function fitHistory(history, maxLength) {
+  var fitted = JSON.parse(JSON.stringify(history))
+  var excess = JSON.stringify(fitted).length - maxLength
+  var keys = Object.keys(fitted.days).sort()
+  for (var i = 0; i < keys.length && excess > 0; i++) {
+    var day = fitted.days[keys[i]]
+    excess -= JSON.stringify(day.courses || {}).length - 2
+    day.courses = {}
+  }
+  return fitted
 }
 
 // The history without the days of other accounts.

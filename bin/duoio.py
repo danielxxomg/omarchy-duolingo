@@ -33,7 +33,7 @@ class RevConflict(DuoIOError):
     """On-disk revision is not older than the revision being written."""
 
 
-def open_regular_nofollow(path):
+def open_regular_nofollow(path, dir_fd=None):
     """Open a regular file without following symlinks; verify via fstat.
 
     Returns a file descriptor. Raises DuoIOError for symlinks, non-regular
@@ -41,7 +41,7 @@ def open_regular_nofollow(path):
     descriptor, so the file cannot be swapped between open and verify.
     """
     try:
-        fd = os.open(path, _OPEN_FLAGS)
+        fd = os.open(path, _OPEN_FLAGS, dir_fd=dir_fd)
     except FileNotFoundError:
         raise DuoIOError(errno.ENOENT, os.strerror(errno.ENOENT), path)
     except OSError as e:

@@ -13,10 +13,12 @@ var DEFAULTS = {
   reducedMotion: false
 }
 
+// shell.json is edited by hand too: "30m" reads as 30, and 0 means "not set"
+// where it makes no sense.
 function whole(value, fallback, min, max) {
-  var usable = typeof value === "number" || (typeof value === "string" && value.trim() !== "")
-  var number = usable ? Math.round(Number(value)) : NaN
-  return isFinite(number) ? Math.max(min, Math.min(max, number)) : fallback
+  var number = typeof value === "string" ? parseInt(value, 10) : typeof value === "number" ? Math.round(value) : NaN
+  if (!isFinite(number) || (number === 0 && min > 0)) return fallback
+  return Math.max(min, Math.min(max, number))
 }
 
 function flag(value, fallback) { return typeof value === "boolean" ? value : fallback }
@@ -32,9 +34,9 @@ function read(entry) {
     showXp: flag(raw.showXp, DEFAULTS.showXp),
     remindersEnabled: flag(raw.remindersEnabled, DEFAULTS.remindersEnabled),
     remindHour: remindHour,
-    // Learn the usual hour, unless one was chosen. Before 2.0 only the hour was
-    // saved, so any hour other than the default is a choice.
-    remindAuto: flag(raw.remindAuto, remindHour === DEFAULTS.remindHour),
+    // Learn the usual hour, unless one was chosen: any hour but the default is
+    // a choice, wherever it was made. "remindAuto": false makes 20 a choice too.
+    remindAuto: raw.remindAuto !== false && remindHour === DEFAULTS.remindHour,
     goalXp: whole(raw.goalXp, DEFAULTS.goalXp, 10, 1000),
     reducedMotion: flag(raw.reducedMotion, DEFAULTS.reducedMotion)
   }
@@ -51,6 +53,10 @@ function merge(entry, values) {
     if (values[name] === undefined) delete next[name]
     else next[name] = name in clean ? clean[name] : values[name]
   }
-  if (values.remindHour !== undefined && values.remindAuto === undefined) next.remindAuto = false
+  if (values.remindHour !== undefined) next.remindAuto = false
+  if (values.remindAuto === true) {
+    delete next.remindAuto
+    delete next.remindHour
+  }
   return next
 }

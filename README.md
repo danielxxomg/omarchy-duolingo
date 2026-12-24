@@ -65,7 +65,7 @@ A small coach on your bar that helps you do one lesson a day.
 | Bar | Practice | Right click |
 | Bar | Refresh | Middle click |
 | Panel | Practice | `Enter` |
-| Panel | In 30 minutes, not today | `l`, `n` |
+| Panel | In 30 minutes, not today | `m`, `n` |
 | Panel | Refresh, settings | `r`, `s` |
 | Panel | Close | `Esc` or `q` |
 

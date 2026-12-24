@@ -33,7 +33,7 @@ class TestNotify(unittest.TestCase):
 
     def notify(self, *args):
         env = dict(os.environ, PATH=self.dir.name + ":/usr/bin:/bin")
-        return subprocess.run([os.path.join(ROOT, "bin/notify.sh"), "/icon.png", "3", *args],
+        return subprocess.run([os.path.join(ROOT, "bin/notify.sh"), "/icon.png", "3", "2026-12-24", *args],
                               env=env, capture_output=True, text=True, timeout=10)
 
     def test_buttons_run_the_plugin_commands(self):
@@ -42,8 +42,8 @@ class TestNotify(unittest.TestCase):
         args = self.calls("omarchy-notification-send")[0]
         run = ["omarchy-shell", "user.duolingo", "run"]
         self.assertEqual(args[args.index("Title"):],
-                         ["Title", "--action", ACTIONS[0], *run, "practice", "--action", ACTIONS[1], *run, "later",
-                          "--action", ACTIONS[2], *run, "skip"])
+                         ["Title", "--action", ACTIONS[0], *run, "practice", "--action", ACTIONS[1], *run, "later 2026-12-24",
+                          "--action", ACTIONS[2], *run, "skip 2026-12-24"])
         self.assertEqual(args[args.index("--body-text") + 1], "Body")
         self.assertEqual(args[args.index("-r") + 1], "3")
         self.assertEqual(self.calls("notify-send"), [])

@@ -24,6 +24,7 @@ The widget becomes a habit coach: it helps you do today's lesson instead of only
 - Reminders no longer talk about keeping a streak of zero days.
 - Midnight (0) is a valid reminder hour.
 - History names its account, so switching accounts does not change today's numbers.
+- A damaged history file is set aside as `history.damaged-*.json` instead of blocking every later save. A very large one drops the oldest course details, never a day.
 
 ### Removed
 

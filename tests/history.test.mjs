@@ -5,7 +5,7 @@ import vm from "node:vm";
 
 const source = fs.readFileSync(new URL("../Model.js", import.meta.url), "utf8").replace(".pragma library", "");
 const model = vm.runInNewContext(`(() => { ${source}; return {
-  dayKey, shiftDay, emptyHistory, normalizeHistory, recordDay, historyFor, practicedToday, xpToday, weekHistory, readableOn } })()`);
+  dayKey, shiftDay, emptyHistory, normalizeHistory, recordDay, historyFor, practicedToday, xpToday, weekHistory, readableOn, fitHistory, parseUserData } })()`);
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
 const TODAY = model.dayKey(new Date());
@@ -85,4 +85,24 @@ test("the week marks the days with a lesson", () => {
 test("text stays readable on any accent", () => {
   assert.equal(model.readableOn({ r: 0.1, g: 0.2, b: 0.5 }), "#ffffff");
   assert.equal(model.readableOn({ r: 0.6, g: 0.8, b: 0.9 }), "#1a1a1a");
+});
+
+test("a history too large to save drops the oldest course details first", () => {
+  const courses = Object.fromEntries(Array.from({ length: 30 }, (_, i) => ["c" + i, { xp: 1000 + i, crowns: 3 }]));
+  const days = Object.fromEntries(Array.from({ length: 300 }, (_, i) =>
+    [model.dayKey(model.shiftDay(new Date(), -i)), { account: "emma", streak: i, totalXp: i, courses }]));
+  const fitted = model.fitHistory({ rev: 1, days }, 262144);
+  assert.ok(JSON.stringify(fitted).length <= 262144);
+  assert.equal(Object.keys(fitted.days).length, 300, "every day is kept");
+  assert.equal(Object.keys(fitted.days[TODAY].courses).length, 30);
+  assert.equal(Object.keys(fitted.days[model.dayKey(model.shiftDay(new Date(), -299))].courses).length, 0);
+  assert.equal(Object.keys(days[model.dayKey(model.shiftDay(new Date(), -299))].courses).length, 30, "input untouched");
+  const small = { rev: 1, days: { [TODAY]: { courses } } };
+  assert.deepEqual(plain(model.fitHistory(small, 262144)), plain(small));
+});
+
+test("a username nobody has is told apart from other failures", () => {
+  const failure = (error) => model.parseUserData(JSON.stringify({ valid: false, error, username: "emma" })).notFound;
+  assert.equal(failure("User not found on Duolingo"), true);
+  assert.equal(failure("Network error fetching Duolingo data"), false);
 });

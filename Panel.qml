@@ -24,7 +24,7 @@ Panel {
   readonly property bool hasData: account ? account.valid === true : false
   readonly property string language: service ? service.language : "en"
   readonly property bool reducedMotion: service ? service.reducedMotion : false
-  readonly property bool notFound: !hasData && service !== null && /not found/i.test(service.lastError)
+  readonly property bool notFound: account ? account.notFound === true : false
 
   // The coach's phase, plus what only the panel tells apart.
   readonly property string face: {
@@ -86,7 +86,7 @@ Panel {
         switch (key.toLowerCase()) {
         case "s": root.settingsOpen = !root.settingsOpen; break
         case "r": if (root.service) root.service.refresh(); break
-        case "l": if (root.pending) root.service.remindLater(); break
+        case "m": if (root.pending) root.service.remindLater(); break
         case "n": if (root.pending) root.service.skipToday(); break
         case "q": root.close(); break
         }

@@ -12,7 +12,7 @@ const DAY = "2026-12-24";
 const at = (time) => { const [h, m] = time.split(":").map(Number); return h * 60 + m; };
 const fresh = () => coach.stateFor(null, DAY);
 const decide = (time, over = {}) => coach.decide({
-  minute: at(time), status: "pending", remindAt: at("20:00"), state: fresh(), answerAgeMs: 1000, ...over });
+  minute: at(time), status: "pending", remindAt: at("20:00"), state: fresh(), tracked: true, answerAgeMs: 1000, ...over });
 
 // --- Phases
 
@@ -119,14 +119,14 @@ test("the saved state survives a restart and expires with the day", () => {
   const saved = JSON.parse(JSON.stringify(coach.skip(coach.markSent(fresh(), "remind"))));
   same(coach.stateFor(saved, DAY), saved);
   same(coach.stateFor(saved, "2026-12-25"),
-    { day: "2026-12-25", skipped: false, reminded: false, lastCalled: false, snoozedUntil: 0 });
+    { day: "2026-12-25", skipped: false, reminded: false, lastCalled: false, prompted: false, snoozedUntil: 0 });
 });
 
 test("a damaged saved state is ignored", () => {
   for (const bad of [undefined, "x", 3, [], { day: 5 }])
     same(coach.stateFor(bad, DAY), JSON.parse(JSON.stringify(fresh())));
   same(coach.stateFor({ day: DAY, skipped: "yes", snoozedUntil: "soon", reminded: true }, DAY),
-    { day: DAY, skipped: false, reminded: true, lastCalled: false, snoozedUntil: 0 });
+    { day: DAY, skipped: false, reminded: true, lastCalled: false, prompted: false, snoozedUntil: 0 });
 });
 
 // --- Reminder hour
@@ -156,14 +156,17 @@ test("the usual hour follows recent weeks and skips unknown days", () => {
 });
 
 test("the practice time is only learned when the lesson was seen pending shortly before", () => {
-  const seen = { minute: at("18:20"), pendingMinute: at("18:10"), prompted: false, remindAt: at("20:00") };
+  const seen = { minute: at("18:20"), pendingMinute: at("18:10"), prompted: false, remindAt: at("20:00"), refreshMinutes: 15 };
   assert.equal(coach.practiceMinute(seen), at("18:15"));
   assert.equal(coach.practiceMinute({ ...seen, pendingMinute: -1 }), -1);
   assert.equal(coach.practiceMinute({ ...seen, pendingMinute: at("16:00") }), -1);
+  assert.equal(coach.practiceMinute({ ...seen, pendingMinute: at("16:20"), refreshMinutes: 120 }), at("17:20"),
+    "a long refresh interval explains a long gap");
+  assert.equal(coach.practiceMinute({ ...seen, pendingMinute: at("08:20"), refreshMinutes: 1440 }), -1);
 });
 
 test("a prompted lesson does not push the usual hour later", () => {
-  assert.equal(coach.practiceMinute({ minute: at("20:25"), pendingMinute: at("20:15"), prompted: true, remindAt: at("20:00") }), at("20:00"));
+  assert.equal(coach.practiceMinute({ minute: at("20:25"), pendingMinute: at("20:15"), prompted: true, remindAt: at("20:00"), refreshMinutes: 15 }), at("20:00"));
 });
 
 // --- Lesson status
@@ -174,6 +177,7 @@ test("lessonStatus tells apart done, pending, unknown and setup", () => {
   assert.equal(status(null), "loading");
   assert.equal(status({ valid: false, needsUsername: true }), "setup");
   assert.equal(status({ valid: false }), "unknown");
+  assert.equal(status({ valid: false, notFound: true }), "setup", "a mistyped username needs setup, not a reminder");
   assert.equal(status(data), "pending");
   assert.equal(status(data, true), "unknown");
   assert.equal(status(data, true, true), "done", "seen done earlier today");
@@ -184,4 +188,21 @@ test("lessonStatus tells apart done, pending, unknown and setup", () => {
 test("milestones are rare enough to stay special", () => {
   const upTo = Array.from({ length: 1000 }, (_, i) => i).filter(coach.isMilestone);
   assert.deepEqual(upTo, [7, 14, 30, 50, 100, 200, 300, 365, 400, 500, 600, 700, 730, 800, 900]);
+});
+
+test("nothing is sent about an account never seen", () => {
+  assert.equal(decide("20:00", { status: "unknown", tracked: false }).send, "");
+  assert.equal(decide("20:00", { status: "unknown", tracked: false, answerAgeMs: 10 * 60 * 1000 }).send, "");
+});
+
+test("a snoozed lesson still counts as prompted", () => {
+  const snoozed = coach.snooze(coach.markSent(fresh(), "remind"), at("20:10"));
+  assert.equal(snoozed.prompted, true);
+  assert.equal(coach.stateFor(JSON.parse(JSON.stringify(snoozed)), DAY).prompted, true);
+});
+
+test("too late to snooze means nothing more today", () => {
+  const late = coach.snooze(coach.markSent(fresh(), "lastCall"), at("23:58"));
+  assert.equal(late.snoozedUntil, 0);
+  assert.equal(decide("23:59", { state: late }).send, "");
 });

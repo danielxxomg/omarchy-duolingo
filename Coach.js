@@ -14,9 +14,11 @@ var MAX_ANSWER_AGE_MS = 2 * 60 * 1000
 
 var LEARN_MIN_DAYS = 7
 var LEARN_WINDOW_DAYS = 28
-// A longer gap since the lesson was last seen pending says little about when
-// it was done, such as when the computer was asleep.
-var LEARN_MAX_GAP = 60
+// A longer gap since the lesson was last seen pending, such as when the
+// computer was asleep, says little about when it was done. Asking Duolingo
+// rarely explains a longer gap, up to a limit.
+var LEARN_GAP = 60
+var LEARN_MAX_GAP = 125
 
 // ---------------------------------------------------------------------------
 // Lesson status
@@ -26,7 +28,7 @@ var LEARN_MAX_GAP = 60
 function lessonStatus(input) {
   var data = input.userData
   if (!data) return "loading"
-  if (data.needsUsername) return "setup"
+  if (data.needsUsername || data.notFound) return "setup"
   if (data.valid && data.streakExtendedToday) return "done"
   if (data.valid && !input.isStale) return "pending"
   return input.doneInHistory ? "done" : "unknown"
@@ -47,6 +49,7 @@ function stateFor(saved, day) {
     skipped: today && saved.skipped === true,
     reminded: today && saved.reminded === true,
     lastCalled: today && saved.lastCalled === true,
+    prompted: today && saved.prompted === true, // some message went out today
     snoozedUntil: snoozedUntil > 0 && snoozedUntil < DAY_MINUTES ? Math.round(snoozedUntil) : 0
   }
 }
@@ -60,13 +63,15 @@ function changed(state, values) {
 
 // The last call also covers a reminder that never went out.
 function markSent(state, message) {
-  return changed(state, message === "lastCall" ? { reminded: true, lastCalled: true } : { reminded: true })
+  return changed(state, { reminded: true, lastCalled: state.lastCalled || message === "lastCall", prompted: true })
 }
 
+// Close to midnight there may be no later: then nothing more is sent today,
+// and snoozedUntil is 0.
 function snooze(state, minute) {
-  var until = minute + SNOOZE
-  if (until >= DAY_MINUTES) until = Math.max(minute + 5, DAY_MINUTES - 10)
-  return changed(state, { snoozedUntil: until, reminded: false, lastCalled: false, skipped: false })
+  var until = Math.min(minute + SNOOZE, DAY_MINUTES - 10)
+  var fits = until - minute >= 5
+  return changed(state, { snoozedUntil: fits ? until : 0, reminded: !fits, lastCalled: !fits, skipped: false })
 }
 
 function skip(state) { return changed(state, { skipped: true }) }
@@ -95,13 +100,13 @@ function dueMessage(input, phase) {
   if (phase === "lastCall") return state.lastCalled ? "" : "lastCall"
   if (state.reminded) return ""
   if (phase === "remind") return "remind"
-  return phase === "unknown" ? "offline" : ""
+  return phase === "unknown" && input.tracked ? "offline" : ""
 }
 
 // { phase, send }. `phase` is the lesson status, or for a pending lesson
 // "quiet", "nudge", "remind", "lastCall" or "rest". `send` is the message due
 // now: "remind", "lastCall", "offline", "refresh" (ask Duolingo first) or "".
-// input: { minute, status, remindAt, state, answerAgeMs }
+// input: { minute, status, remindAt, state, answerAgeMs, tracked (this account has been seen before) }
 function decide(input) {
   var phase = phaseOf(input)
   var send = dueMessage(input, phase)
@@ -138,9 +143,10 @@ function remindMinute(input) {
 // When a lesson just detected was probably done, or -1 when unknown.
 // A prompted lesson counts at the reminder hour at the latest: each reminder
 // would otherwise push the usual hour, and so the next reminder, later.
-// input: { minute, pendingMinute (last seen pending today, or -1), prompted, remindAt }
+// input: { minute, pendingMinute (last seen pending today, or -1), prompted, remindAt, refreshMinutes }
 function practiceMinute(input) {
-  if (input.pendingMinute < 0 || input.minute - input.pendingMinute > LEARN_MAX_GAP) return -1
+  var maxGap = Math.min(LEARN_MAX_GAP, Math.max(LEARN_GAP, input.refreshMinutes + 5))
+  if (input.pendingMinute < 0 || input.minute - input.pendingMinute > maxGap) return -1
   var middle = Math.round((input.minute + input.pendingMinute) / 2)
   return input.prompted ? Math.min(middle, input.remindAt) : middle
 }

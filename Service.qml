@@ -68,17 +68,22 @@ Item {
 
   property var coachState: Coach.stateFor(null, root.currentDay)
   readonly property int remindAt: Coach.remindMinute({
-    auto: root.prefs.remindAuto, hour: root.remindHour, days: root.history.days, today: root.currentDay })
+    auto: root.prefs.remindAuto, hour: root.remindHour, days: root.accountHistory.days, today: root.currentDay })
   readonly property string lessonStatus: Coach.lessonStatus({
     userData: root.userData, isStale: root.isStale,
     doneInHistory: Model.practicedToday(root.accountHistory, root.currentDay) })
   // Coach.decide phases: what the bar and the panel show.
   readonly property string phase: root.plan(0).phase
 
+  // Whether this account was ever seen; a new or mistyped one gets no reminders.
+  readonly property bool tracked: (root.userData !== null && root.userData.valid === true)
+    || Object.keys(root.accountHistory.days).length > 0
+
   // When the lesson was last seen pending today, or -1.
   property int pendingMinute: -1
   // The message being sent, and until when Do Not Disturb holds the next try.
   property string sending: ""
+  property string sendingDay: ""
   property int heldUntil: 0
   property string notificationId: "0"
 
@@ -91,7 +96,7 @@ Item {
 
   function plan(answerAgeMs) {
     return Coach.decide({ minute: root.currentMinute, status: root.lessonStatus, remindAt: root.remindAt,
-      state: root.coachState, answerAgeMs: answerAgeMs })
+      state: root.coachState, answerAgeMs: answerAgeMs, tracked: root.tracked })
   }
 
   function setCoachState(next) {
@@ -112,8 +117,9 @@ Item {
 
   function remind(message) {
     root.sending = message
+    root.sendingDay = root.currentDay
     var streak = root.userData && root.userData.valid ? root.userData.streak : 0
-    reminderProc.command = [root.pluginDir + "/bin/notify.sh", root.iconPath, root.notificationId,
+    reminderProc.command = [root.pluginDir + "/bin/notify.sh", root.iconPath, root.notificationId, root.currentDay,
       root.say(message + ".title"), Strings.tn(root.language, message + ".body", streak),
       root.say("action.practice"), root.say("action.later"), root.say("action.skip")]
     reminderProc.running = true
@@ -128,19 +134,28 @@ Item {
   function reminderFinished(code) {
     var message = root.sending
     root.sending = ""
+    if (root.sendingDay !== root.currentDay) return // midnight passed: that was yesterday's
     if (code === 10) root.heldUntil = root.currentMinute + 15 // Do Not Disturb: the bar still shows it
     else root.setCoachState(Coach.markSent(root.coachState, message))
   }
 
-  function remindLater() {
+  // Buttons of an old notification name its day; the others mean today.
+  function isForAnotherDay(day) { return !!day && day !== root.currentDay }
+
+  function remindLater(day) {
+    root.updateClock()
+    if (root.isForAnotherDay(day)) return root.say("reply.expired")
     if (root.lessonStatus === "done") return root.say("reply.done")
     root.setCoachState(Coach.snooze(root.coachState, root.minuteOfDay()))
     root.heldUntil = 0
+    if (root.coachState.snoozedUntil === 0) return root.say("reply.skip")
     return Strings.t(root.language, "reply.later",
       Strings.formatMinute(Math.max(root.coachState.snoozedUntil, root.remindAt), root.twelveHour))
   }
 
-  function skipToday() {
+  function skipToday(day) {
+    root.updateClock()
+    if (root.isForAnotherDay(day)) return root.say("reply.expired")
     if (root.lessonStatus === "done") return root.say("reply.done")
     root.setCoachState(Coach.skip(root.coachState))
     return root.say("reply.skip")
@@ -185,7 +200,7 @@ Item {
     var minute = root.minuteOfDay()
     var completed = data.streakExtendedToday && root.pendingMinute >= 0
     var practicedAt = !completed ? -1 : Coach.practiceMinute({ minute: minute, pendingMinute: root.pendingMinute,
-      prompted: root.coachState.reminded, remindAt: root.remindAt })
+      prompted: root.coachState.prompted, remindAt: root.remindAt, refreshMinutes: root.refreshMinutes })
     root.pendingMinute = data.streakExtendedToday ? -1 : minute
     root.history = Model.recordDay(root.history, data, root.currentDay, practicedAt)
     root.saveHistory()
@@ -194,14 +209,14 @@ Item {
   }
 
   function celebrate(streak) {
-    var expected = root.practicing || root.remindersEnabled
+    var expected = root.practicing || (root.remindersEnabled && !root.coachState.skipped)
     var milestone = Coach.isMilestone(streak)
     sessionTimer.stop()
     root.lessonCompleted(streak, milestone)
     if (!expected) return
     var title = milestone ? Strings.t(root.language, "milestone.title", streak) : root.say("done.title")
     var body = milestone ? root.say("milestone.body") : Strings.tn(root.language, "done.body", streak)
-    celebrationProc.command = [root.pluginDir + "/bin/notify.sh", root.iconPath, root.notificationId, title, body]
+    celebrationProc.command = [root.pluginDir + "/bin/notify.sh", root.iconPath, root.notificationId, root.currentDay, title, body]
     celebrationProc.running = true
   }
 
@@ -234,6 +249,7 @@ Item {
     else if (!root.autoDetect) command.push("--no-detect")
     fetchProc.command = command
     fetchProc.running = true
+    fetchWatch.restart()
   }
 
   function handleAnswer(raw) {
@@ -326,6 +342,13 @@ Item {
     }
   }
 
+  // A helper that cannot start reports nothing, not even that it ended.
+  Timer {
+    id: fetchWatch
+    interval: 5000
+    onTriggered: if (root.fetching && !fetchProc.running) root.handleAnswer("")
+  }
+
   Process {
     id: fetchProc
     stdout: StdioCollector {
@@ -372,8 +395,9 @@ Item {
         try { parsed = raw === "" ? null : JSON.parse(raw) } catch (e) { parsed = null }
         root.diskRev = parsed && isFinite(Number(parsed.rev)) ? Math.max(0, Math.round(Number(parsed.rev))) : 0
         root.history = Model.normalizeHistory(parsed)
+        // A reload after a refused save must not forget what was sent today.
+        if (!root.historyLoaded) root.coachState = Coach.stateFor(root.history.coach, root.currentDay)
         root.historyLoaded = true
-        root.coachState = Coach.stateFor(root.history.coach, root.currentDay)
         if (root.saveQueued) { root.saveQueued = false; root.saveHistory() }
         root.checkCoach()
       }
@@ -423,8 +447,7 @@ Item {
       coach: root.coachState,
       updatedAt: (root.history && root.history.updatedAt) ? root.history.updatedAt : new Date().toISOString()
     }
-    root.pendingWritePayload = JSON.stringify(payload)
-    if (root.pendingWritePayload.length > root.maxStateBytes) return
+    root.pendingWritePayload = JSON.stringify(Model.fitHistory(payload, root.maxStateBytes))
     historyWriter.command = [root.pluginDir + "/bin/state-io.py", "write", String(root.writingRev)]
     historyWriter.running = true
   }

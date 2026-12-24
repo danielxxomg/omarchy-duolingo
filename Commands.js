@@ -130,7 +130,7 @@ var VERBS = [
     run: function(s) {
       if (!contextOf(s).hasData) return "No Duolingo data yet"
       return s.weekHistory.map(function(day) {
-        return day.dayKey + "  " + day.xpEarned + " XP  streak " + day.streakAtDay
+        return day.dayKey + "  " + (day.hasData ? day.xpEarned + " XP  streak " + day.streakAtDay : "no data")
       }).join("\n")
     }
   },
@@ -148,12 +148,12 @@ var VERBS = [
 
   { name: "later", exact: true, aliases: ["snooze"], hint: "Remind me in 30 minutes",
     preview: function() { return "Remind me in 30 minutes" },
-    run: function(s) { return s.remindLater() }
+    run: function(s, a) { return s.remindLater(a.rest) }
   },
 
   { name: "skip", exact: true, aliases: ["not-today"], hint: "No more reminders today",
     preview: function() { return "No more reminders today" },
-    run: function(s) { return s.skipToday() }
+    run: function(s, a) { return s.skipToday(a.rest) }
   },
 
   { name: "resume", exact: true, aliases: ["remind"], hint: "Turn today's reminders back on",

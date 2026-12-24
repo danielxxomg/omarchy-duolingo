@@ -60,6 +60,21 @@ class StateIoTest(unittest.TestCase):
         result = self.run_io("write", "1", stdin=big.encode())
         self.assertEqual(result.returncode, 2)
 
+    def test_damaged_state_is_set_aside_instead_of_blocking_every_save(self):
+        path = os.path.join(self.dir, "history.json")
+        for damaged in ('{"rev": 90, "days": {},}', '{"rev": 90, "days": "' + "x" * 262144 + '"}', "[1]"):
+            with open(path, "w") as f:
+                f.write(damaged)
+            result = self.run_io("write", "1", stdin=b'{"rev": 1, "days": {}}')
+            self.assertEqual(result.returncode, 0)
+            with open(path) as f:
+                self.assertEqual(json.load(f), {"rev": 1, "days": {}})
+            aside = [n for n in os.listdir(self.dir) if n.startswith("history.damaged-")]
+            self.assertEqual(len(aside), 1)
+            with open(os.path.join(self.dir, aside[0])) as f:
+                self.assertEqual(f.read(), damaged)
+            os.unlink(os.path.join(self.dir, aside[0]))
+
     def test_write_refuses_symlink_target(self):
         outside = tempfile.mkdtemp(prefix="duo-outside-")
         victim = os.path.join(outside, "victim.txt")

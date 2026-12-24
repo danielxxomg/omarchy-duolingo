@@ -421,11 +421,12 @@ test("help lists every command in the terminal", () => {
 
 test("history prints the last seven days in the terminal", () => {
   const weekHistory = Array.from({ length: 7 }, (_, i) =>
-    ({ dayKey: `2026-12-${18 + i}`, xpEarned: i * 10, streakAtDay: i }));
+    ({ dayKey: `2026-12-${18 + i}`, xpEarned: i * 10, streakAtDay: i, hasData: i !== 2 }));
   const service = { userData: { valid: true, username: "emma", streak: 6 }, weekHistory };
   const lines = commands.execute(service, commands.parse("history", {})).split("\n");
   assert.equal(lines.length, 7);
   assert.equal(lines[6], "2026-12-24  60 XP  streak 6");
+  assert.equal(lines[2], "2026-12-20  no data");
   assert.equal(commands.execute({ userData: null, weekHistory }, commands.parse("history", {})), "No Duolingo data yet");
 });
 
@@ -433,4 +434,11 @@ test("the manifest leaves the overlay to the shell, which opens the panel instea
   const manifest = JSON.parse(readFileSync(join(ROOT, "manifest.json"), "utf8"));
   assert.deepEqual(manifest.kinds, ["bar-widget", "service"]);
   assert.deepEqual(manifest.entryPoints, { barWidget: "BarWidget.qml", service: "Service.qml" });
+});
+
+test("a notification button carries the day it was sent", () => {
+  const asked = [];
+  const service = { remindLater: (day) => asked.push(["later", day]), skipToday: (day) => asked.push(["skip", day]) };
+  for (const line of ["skip 2026-12-24", "later 2026-12-24", "skip"]) commands.execute(service, commands.parse(line, {}));
+  assert.deepEqual(asked, [["skip", "2026-12-24"], ["later", "2026-12-24"], ["skip", ""]]);
 });
