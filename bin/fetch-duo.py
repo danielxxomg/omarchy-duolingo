@@ -94,10 +94,13 @@ def fetch(username, deadline=None):
     return _needs_username(_cache_read())
 
 
-def fetch_undetected():
-    """Answer when the user opted into detection but it found no account."""
+def fetch_undetected(deadline=None):
+    """Answer when the user opted into detection but it found no account.
+
+    Detection can miss an account it found before, so keep asking about that one.
+    """
     cached = _cache_read()
-    return _emit_cached(cached) if cached is not None else _needs_username(None)
+    return fetch(cached["username"] if cached else "", deadline)
 
 
 def _emit_cached(cached):
@@ -346,7 +349,7 @@ def main():
     for arg in sys.argv[1:]:
         if arg == "--no-detect":
             no_detect = True
-        elif not arg.startswith("-") and not username:
+        elif not username:
             username = arg.strip()
     if not username and not no_detect:
         # Optional local detection (opt-in by caller configuration).

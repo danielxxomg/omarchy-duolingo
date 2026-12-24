@@ -67,7 +67,7 @@ function parseUserData(rawText) {
     return failure
   }
 
-  var courses = parsed.courses.map(parseCourse)
+  var courses = parsed.courses.filter(isObject).map(parseCourse)
   var streak = parseInt(parsed.streak, 10) || 0
   var data = {
     valid: true,
@@ -93,6 +93,8 @@ function parseUserData(rawText) {
 function invalidUserData(error) {
   return { valid: false, error: error, needsUsername: false, lastUsername: "" }
 }
+
+function isObject(value) { return !!value && typeof value === "object" }
 
 function isNumber(value) { return typeof value === "number" && !isNaN(value) }
 
@@ -125,28 +127,33 @@ function withDay(data, day) {
 }
 
 // What the plugin should show after a fetch, and whether the answer is a real
-// observation of today that belongs in the history.
-function applyFetch(previous, incoming) {
+// observation of today that belongs in the history. `account` is the configured
+// username, empty when it is detected.
+function applyFetch(previous, incoming, account) {
   if (incoming.valid && !incoming.fromCache)
     return { userData: incoming, isStale: false, lastError: "", record: true }
   if (incoming.valid)
     return { userData: incoming, isStale: true, lastError: "Duolingo is unreachable", record: false }
   var error = incoming.error || "Failed to fetch Duolingo data"
-  if (previous && previous.valid && !incoming.needsUsername)
+  var sameAccount = !account || (!!previous && String(previous.username).toLowerCase() === account.toLowerCase())
+  if (previous && previous.valid && sameAccount && !incoming.needsUsername)
     return { userData: previous, isStale: true, lastError: error, record: false }
   return { userData: incoming, isStale: false, lastError: error, record: false }
 }
 
-// Which reminder to send now: "pending", "offline" (cannot tell, so warn
-// softly) or "" for none.
-// state: { userData, isStale, failed, hasHistory, practicedToday }
+// A lesson may have been done elsewhere since the last answer.
+var MAX_ANSWER_AGE_MS = 2 * 60 * 1000
+
+// What to do about today's reminder: send "pending", send "offline" (cannot
+// tell, so warn softly), "refresh" to ask Duolingo first, or "" for nothing.
+// state: { userData, isStale, failed, hasHistory, practicedToday, answerAgeMs }
 function reminderDue(state, hour, remindHour) {
   var data = state.userData
   var known = !!(data && data.valid)
-  if (hour < remindHour || state.practicedToday) return ""
+  if (hour < remindHour) return ""
   if (known && data.streakExtendedToday) return ""
-  if (known && !state.isStale) return "pending"
-  if (!state.failed || (data && data.needsUsername)) return ""
+  if (known && !state.isStale) return state.answerAgeMs > MAX_ANSWER_AGE_MS ? "refresh" : "pending"
+  if (state.practicedToday || !state.failed || (data && data.needsUsername)) return ""
   return known || state.hasHistory ? "offline" : ""
 }
 

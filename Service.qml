@@ -43,6 +43,7 @@ Item {
   property string currentDay: Model.dayKey(new Date())
   property string fetchedAccount: ""
   property bool refreshQueued: false
+  property double answeredAt: 0
 
   property var history: Model.emptyHistory()
   property bool historyLoaded: false
@@ -147,7 +148,8 @@ Item {
   }
 
   function checkReminder() {
-    if (!root.remindersEnabled || !root.historyLoaded) return
+    // While a request runs, its answer decides; it calls this again.
+    if (!root.remindersEnabled || !root.historyLoaded || root.fetching) return
     var today = Model.dayKey(new Date())
     if (root.lastNotifiedDate !== today) {
       root.notifiedToday = false
@@ -161,9 +163,14 @@ Item {
       isStale: root.isStale,
       failed: root.lastError !== "",
       hasHistory: Object.keys(days).length > 0,
-      practicedToday: !!days[today] && days[today].streakExtendedToday === true
+      practicedToday: !!days[today] && days[today].streakExtendedToday === true,
+      answerAgeMs: Date.now() - root.answeredAt
     }, new Date().getHours(), root.remindHour)
     if (due === "") return
+    if (due === "refresh") {
+      root.refresh()
+      return
+    }
 
     root.notifiedToday = true
     if (due === "offline")
@@ -261,8 +268,9 @@ Item {
         // The account changed meanwhile: this answer is about the previous one.
         if (root.refreshQueued) return
         root.fetching = false
+        root.answeredAt = Date.now()
         var raw = String(text || "").trim()
-        var result = Model.applyFetch(root.userData, Model.parseUserData(raw))
+        var result = Model.applyFetch(root.userData, Model.parseUserData(raw), root.configuredUsername.trim())
         root.userData = result.userData
         root.isStale = result.isStale
         root.lastError = result.lastError

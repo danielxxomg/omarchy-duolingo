@@ -163,13 +163,28 @@ class TestRefusals(FetchDuoTestBase):
         out, _ = self.mod.fetch("", deadline=time.monotonic() + 10)
         self.assertEqual(json.loads(out)["lastUsername"], "")
 
-    def test_failed_detection_serves_cache_marked_as_cache(self):
-        self.write_cache({"valid": True, "username": "cached_user", "streak": 3})
-        out, code = self.mod.fetch_undetected()
-        data = json.loads(out)
-        self.assertEqual(code, 0)
-        self.assertEqual(data["username"], "cached_user")
-        self.assertTrue(data["fromCache"])
+    def test_failed_detection_asks_about_the_last_account(self):
+        self.write_cache({"valid": True, "username": "emma_learn", "streak": 3})
+        with mock.patch.object(self.mod.urllib.request, "urlopen",
+                               return_value=self.fake_response(self.body(VALID_USERS))) as urlopen:
+            out, code = self.mod.fetch_undetected(deadline=time.monotonic() + 10)
+        self.assertIn("username=emma_learn", urlopen.call_args[0][0].full_url)
+        self.assertEqual(json.loads(out)["streak"], 12)
+        self.assertFalse(json.loads(out)["fromCache"])
+
+    def test_failed_detection_without_a_last_account_needs_a_username(self):
+        out, _ = self.mod.fetch_undetected(deadline=time.monotonic() + 10)
+        self.assertTrue(json.loads(out)["needsUsername"])
+
+    def test_username_with_a_leading_dash_never_triggers_detection(self):
+        with mock.patch.object(self.mod.sys, "argv", ["fetch-duo.py", "-bob"]), \
+                mock.patch("subprocess.run") as detect, \
+                mock.patch.object(self.mod, "fetch", return_value=("{}", 0)) as fetch, \
+                mock.patch.object(self.mod.sys, "stdout", io.StringIO()), \
+                self.assertRaises(SystemExit):
+            self.mod.main()
+        detect.assert_not_called()
+        fetch.assert_called_once_with("-bob")
 
     def test_offline_cache_is_marked_as_cache(self):
         self.write_cache({"valid": True, "username": "emma_learn", "streak": 3})

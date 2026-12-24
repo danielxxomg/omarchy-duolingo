@@ -192,6 +192,20 @@ test("applyFetch keeps the previous data as stale after an error", () => {
   const live = model.parseUserData(JSON.stringify(NORMALIZED));
   const r = model.applyFetch(live, { valid: false, error: "HTTP 500" });
   assert.deepEqual(r, { userData: live, isStale: true, lastError: "HTTP 500", record: false });
+  assert.equal(model.applyFetch(live, { valid: false, error: "HTTP 500" }, "Emma_Learn").userData, live);
+});
+
+test("applyFetch drops the previous account when the new one fails", () => {
+  const live = model.parseUserData(JSON.stringify(NORMALIZED));
+  const failure = { valid: false, error: "User not found on Duolingo" };
+  assert.deepEqual(model.applyFetch(live, failure, "someone_else"),
+    { userData: failure, isStale: false, lastError: "User not found on Duolingo", record: false });
+});
+
+test("parseUserData skips malformed courses", () => {
+  const r = model.parseUserData(JSON.stringify({ ...NORMALIZED, courses: [null, 3, NORMALIZED.courses[1]] }));
+  assert.equal(r.valid, true);
+  assert.deepEqual(r.courses.map((c) => c.title), ["Japanese"]);
 });
 
 test("applyFetch clears old data when no username is set", () => {
@@ -205,11 +219,20 @@ test("applyFetch clears old data when no username is set", () => {
 test("reminderDue speaks only when the lesson is really pending", () => {
   const pending = { valid: true, streakExtendedToday: false };
   const done = { valid: true, streakExtendedToday: true };
-  const base = { isStale: false, failed: false, hasHistory: true, practicedToday: false };
+  const base = { isStale: false, failed: false, hasHistory: true, practicedToday: false, answerAgeMs: 1000 };
   assert.equal(model.reminderDue({ ...base, userData: pending }, 20, 20), "pending");
   assert.equal(model.reminderDue({ ...base, userData: pending }, 19, 20), "");
   assert.equal(model.reminderDue({ ...base, userData: done }, 23, 20), "");
   assert.equal(model.reminderDue({ ...base, userData: null }, 23, 20), "", "first fetch still running");
+  assert.equal(model.reminderDue({ ...base, userData: pending, practicedToday: true }, 20, 20), "pending",
+    "live data wins over a history that may belong to another account");
+});
+
+test("reminderDue asks again before trusting an old answer", () => {
+  const base = { isStale: false, failed: false, hasHistory: true, practicedToday: false, answerAgeMs: 15 * 60 * 1000 };
+  assert.equal(model.reminderDue({ ...base, userData: { valid: true, streakExtendedToday: false } }, 20, 20), "refresh");
+  assert.equal(model.reminderDue({ ...base, userData: { valid: true, streakExtendedToday: true } }, 20, 20), "");
+  assert.equal(model.reminderDue({ ...base, userData: { valid: true, streakExtendedToday: false } }, 19, 20), "");
 });
 
 test("reminderDue while offline", () => {

@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Completed lessons are detected again**: Duolingo's public answer has no "done today" flag, so the widget always showed the day as pending and the evening reminder was sent even after a lesson. The streak's end date is used instead, and "done" no longer lasts past midnight.
 - **Saved data is no longer shown as current**: without a username, or without a connection, the last saved answer looked live and was written to the history as a new day. It is now marked as offline, never recorded, and never shown for a different account.
+- **Reminders check first**: Duolingo is asked again right before a reminder, so a lesson done on your phone minutes ago or while the computer slept no longer triggers one.
+- **Local scan stays opt-in**: a username that starts with a dash was ignored and local detection ran without being enabled.
 - **Data right after login**: the first request ran before the settings were available, so the bar showed saved data until the next refresh. It now asks as soon as the username is known.
 - **Omarchy 4.6**: colors work with Qt 6.12, and settings are found in every bar section, including the tray and both sides of the center.
 - **Profile picture**: the picture loads again; Duolingo now requires a size in its address.
