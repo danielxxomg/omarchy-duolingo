@@ -19,7 +19,7 @@ function loadLibrary(name) {
   if (/^\.import\s+"Model\.js"\s+as\s+Model/m.test(src)) {
     src = src.replace(/^\.import\s+"Model\.js"\s+as\s+Model.*$/m, "const Model = __model;");
   }
-  new Function("__exports", "__model", src + "\n;Object.assign(__exports, { dayKey, pad2, FLAG_MAP, getLanguageFlag, parseUserData, formatMemberSince, formatNumber, barText, tooltipText, statusSummary, emptyHistory, pruneHistory, normalizeHistory, xpToday, weekHistory, fraction })")(exports, model);
+  new Function("__exports", "__model", src + "\n;Object.assign(__exports, { dayKey, pad2, FLAG_MAP, getLanguageFlag, parseUserData, memberYear, formatNumber, barText, tooltipText, statusSummary, emptyHistory, pruneHistory, normalizeHistory, xpToday, weekHistory, fraction })")(exports, model);
   return exports;
 }
 
@@ -34,7 +34,7 @@ function loadLibraryInto(exports, name) {
   src = src.replace(/^\.pragma library.*$/m, "");
   const fn = new Function("__exports", src + `
     ;Object.assign(__exports, { pad2, dayKey, FLAG_MAP, getLanguageFlag, parseUserData,
-      formatMemberSince, formatNumber, barText, tooltipText, statusSummary, emptyHistory, keyToDate,
+      memberYear, formatNumber, barText, tooltipText, statusSummary, emptyHistory, keyToDate,
       shiftDay, pruneHistory, normalizeHistory, xpToday, weekHistory, fraction,
       practicedOn, withDay, applyFetch, findWidgetEntry })`);
   fn(exports);
@@ -111,22 +111,22 @@ test("parseUserData fills in missing profile fields", () => {
   assert.equal(rNoLongest.longestStreak, 8);
 });
 
-test("formatMemberSince formats timestamps into year string and rejects invalid values", () => {
+test("memberYear formats timestamps into year string and rejects invalid values", () => {
   // Seconds timestamp (2021)
-  assert.equal(model.formatMemberSince(1612345678), "Member since 2021");
+  assert.equal(model.memberYear(1612345678), "2021");
   // Milliseconds timestamp (2021)
-  assert.equal(model.formatMemberSince(1612345678000), "Member since 2021");
+  assert.equal(model.memberYear(1612345678000), "2021");
   // Earlier year (2018)
-  assert.equal(model.formatMemberSince(1546300800), "Member since 2019");
+  assert.equal(model.memberYear(1546300800), "2019");
 
   // Invalid / null / empty
-  assert.equal(model.formatMemberSince(null), "");
-  assert.equal(model.formatMemberSince(undefined), "");
-  assert.equal(model.formatMemberSince(0), "");
-  assert.equal(model.formatMemberSince(-100), "");
-  assert.equal(model.formatMemberSince("invalid"), "");
-  assert.equal(model.formatMemberSince(NaN), "");
-  assert.equal(model.formatMemberSince({}), "");
+  assert.equal(model.memberYear(null), "");
+  assert.equal(model.memberYear(undefined), "");
+  assert.equal(model.memberYear(0), "");
+  assert.equal(model.memberYear(-100), "");
+  assert.equal(model.memberYear("invalid"), "");
+  assert.equal(model.memberYear(NaN), "");
+  assert.equal(model.memberYear({}), "");
 });
 
 test("parseUserData surfaces helper error strings", () => {

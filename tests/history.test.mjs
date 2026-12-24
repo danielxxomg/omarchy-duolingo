@@ -5,7 +5,7 @@ import vm from "node:vm";
 
 const source = fs.readFileSync(new URL("../Model.js", import.meta.url), "utf8").replace(".pragma library", "");
 const model = vm.runInNewContext(`(() => { ${source}; return {
-  dayKey, shiftDay, emptyHistory, normalizeHistory, recordDay, historyFor, practicedToday, xpToday } })()`);
+  dayKey, shiftDay, emptyHistory, normalizeHistory, recordDay, historyFor, practicedToday, xpToday, weekHistory, readableOn } })()`);
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
 const TODAY = model.dayKey(new Date());
@@ -70,4 +70,19 @@ test("normalizeHistory keeps the new fields only when they are sound", () => {
   assert.equal("account" in read({ account: "<b>" }).days[TODAY], false);
   assert.deepEqual(plain(read({}, { coach: { day: TODAY, skipped: true } }).coach), { day: TODAY, skipped: true });
   assert.equal("coach" in read({}, { coach: "x" }), false);
+});
+
+test("the week marks the days with a lesson", () => {
+  const dayBefore = model.dayKey(model.shiftDay(new Date(), -2));
+  const week = model.weekHistory(historyOf({
+    [dayBefore]: { totalXp: 90 },
+    [YESTERDAY]: { totalXp: 100 }, // before 1.5.3 the lesson was never detected: XP tells
+    [TODAY]: { totalXp: 100, streakExtendedToday: true },
+  }));
+  assert.deepEqual(plain(week.map((day) => day.done)), [false, false, false, false, false, true, true]);
+});
+
+test("text stays readable on any accent", () => {
+  assert.equal(model.readableOn({ r: 0.1, g: 0.2, b: 0.5 }), "#ffffff");
+  assert.equal(model.readableOn({ r: 0.6, g: 0.8, b: 0.9 }), "#1a1a1a");
 });

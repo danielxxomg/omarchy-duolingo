@@ -42,10 +42,13 @@ BarWidget {
     if ("settings" in target) target.settings = root.settings
     if ("anchorItem" in target) target.anchorItem = button
     if ("hostWidget" in target) target.hostWidget = root
-    if ("userData" in target) target.userData = root.userData
     if ("service" in target) target.service = root.service
-    if (root.service && "widgetSettings" in root.service)
-      root.service.widgetSettings = root.settings
+  }
+
+  // Only when they change: at any other time the service may hold newer
+  // settings that the shell has not handed back yet.
+  function pushSettings() {
+    if (root.service && "widgetSettings" in root.service) root.service.widgetSettings = root.settings
   }
 
   function refresh() {
@@ -72,9 +75,8 @@ BarWidget {
   implicitHeight: button.implicitHeight
 
   onBarChanged: injectPanel()
-  onSettingsChanged: injectPanel()
-  onServiceChanged: injectPanel()
-  onUserDataChanged: injectPanel()
+  onSettingsChanged: { injectPanel(); pushSettings() }
+  onServiceChanged: { injectPanel(); pushSettings() }
 
   Loader {
     id: panelLoader
@@ -192,9 +194,7 @@ BarWidget {
             if (!root.hasData) return "Duo"
             return root.showXp ? Model.formatNumber(root.userData.totalXp) + " XP" : String(root.userData.streak)
           }
-          // Readable on a light accent too.
-          color: !pill.solid ? root.barTextColor
-            : 0.299 * pill.fill.r + 0.587 * pill.fill.g + 0.114 * pill.fill.b > 0.55 ? "#1a1a1a" : "#ffffff"
+          color: pill.solid ? Model.readableOn(pill.fill) : root.barTextColor
           font.family: root.bar ? root.bar.fontFamily : Style.font.family
           font.pixelSize: Style.font.body
           font.bold: true

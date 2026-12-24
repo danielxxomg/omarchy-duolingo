@@ -162,7 +162,7 @@ function findWidgetEntry(barConfig) {
   return named[ids[0]] || named[ids[1]] || firstMatch(barConfig.plugins)
 }
 
-function formatMemberSince(creationDate) {
+function memberYear(creationDate) {
   if (creationDate === null || creationDate === undefined) return ""
   var num = Number(creationDate)
   if (isNaN(num) || !isFinite(num) || num <= 0) return ""
@@ -170,7 +170,7 @@ function formatMemberSince(creationDate) {
   var date = new Date(ts)
   var year = date.getUTCFullYear()
   if (isNaN(year) || year < 2000 || year > 2100) return ""
-  return "Member since " + year
+  return String(year)
 }
 
 function formatNumber(num) {
@@ -384,9 +384,15 @@ function weekHistory(history) {
         xpEarned = 0
       }
     }
-    out.push({ dayKey: key, letter: letter, xpEarned: xpEarned, streakAtDay: streakAtDay, hasData: !!entry, today: i === 0 })
+    out.push({ dayKey: key, letter: letter, xpEarned: xpEarned, streakAtDay: streakAtDay, hasData: !!entry, today: i === 0,
+      done: !!entry && (entry.streakExtendedToday === true || xpEarned > 0) })
   }
   return out
+}
+
+// Text color for a solid background of any theme.
+function readableOn(color) {
+  return 0.299 * color.r + 0.587 * color.g + 0.114 * color.b > 0.55 ? "#1a1a1a" : "#ffffff"
 }
 
 function fraction(n, d) {
