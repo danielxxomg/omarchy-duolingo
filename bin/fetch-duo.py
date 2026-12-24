@@ -41,6 +41,7 @@ MAX_COURSES = 50
 MAX_STR = 120
 MAX_STR_LONG = 80
 MAX_AVATAR_STR = 1024
+AVATAR_SIZES = ("/small", "/medium", "/large", "/xlarge", "/xxlarge")
 
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{2,25}$")
 ISO_DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -201,6 +202,8 @@ def normalize(body):
         avatar = "https:" + avatar
     if avatar and not avatar.startswith("https://"):
         avatar = ""  # only https accepted
+    if avatar and not avatar.endswith(AVATAR_SIZES):
+        avatar += "/xlarge"  # Duolingo answers 400 to a picture without a size
     streak = user.get("streak", 0)
     if not isinstance(streak, int) or isinstance(streak, bool) or not 0 <= streak <= 100000:
         return None

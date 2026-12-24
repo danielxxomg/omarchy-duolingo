@@ -33,7 +33,7 @@ UPSTREAM = json.dumps({"users": [{
         "length": 12, "startDate": "2026-08-22", "endDate": "2026-09-02"}},
     "totalXp": 5000,
     "name": "Emma Learns",
-    "picture": "//img.example/u.png",
+    "picture": "//img.example/avatar/u",
     "courses": [
         {"title": "Spanish", "learningLanguage": "es", "xp": 4000, "crowns": 20},
         {"title": "Japanese", "learningLanguage": "ja", "xp": 1000, "crowns": 5},
@@ -56,7 +56,7 @@ class TestQmlContract(unittest.TestCase):
         self.assertNotIn("name", self.doc)
 
     def test_has_avatar_https_url(self):
-        self.assertEqual(self.doc["avatar"], "https://img.example/u.png")
+        self.assertEqual(self.doc["avatar"], "https://img.example/avatar/u/xlarge")
 
     def test_course_has_flag(self):
         self.assertEqual(self.doc["courses"][0]["flag"], "\U0001F1EA\U0001F1F8")  # 🇪🇸
