@@ -95,6 +95,18 @@ Item {
       fetchProc.command = [root.pluginDir + "/bin/fetch-duo.py"]
     }
     fetchProc.running = true
+    fetchWatch.restart()
+  }
+
+  function handleAnswer(raw) {
+    root.fetching = false
+    root.answeredAt = Date.now()
+    var result = Model.applyFetch(root.userData, Model.parseUserData(raw), root.configuredUsername.trim())
+    root.userData = result.userData
+    root.isStale = result.isStale
+    root.lastError = result.lastError
+    if (result.record) root.updateHistory(result.userData)
+    root.checkReminder()
   }
 
   function launchDuolingo() {
@@ -263,22 +275,20 @@ Item {
     }
   }
 
+  // A helper that cannot start reports nothing, not even that it ended.
+  Timer {
+    id: fetchWatch
+    interval: 5000
+    onTriggered: if (root.fetching && !fetchProc.running) root.handleAnswer("")
+  }
+
   Process {
     id: fetchProc
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
         // The account changed meanwhile: this answer is about the previous one.
-        if (root.refreshQueued) return
-        root.fetching = false
-        root.answeredAt = Date.now()
-        var raw = String(text || "").trim()
-        var result = Model.applyFetch(root.userData, Model.parseUserData(raw), root.configuredUsername.trim())
-        root.userData = result.userData
-        root.isStale = result.isStale
-        root.lastError = result.lastError
-        if (result.record) root.updateHistory(result.userData)
-        root.checkReminder()
+        if (!root.refreshQueued) root.handleAnswer(String(text || "").trim())
       }
     }
     onExited: {
