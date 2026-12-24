@@ -18,12 +18,10 @@
   ],
   "kinds": [
     "bar-widget",
-    "overlay",
     "service"
   ],
   "entryPoints": {
     "barWidget": "BarWidget.qml",
-    "overlay": "Overlay.qml",
     "service": "Service.qml"
   },
   "keepLoaded": false,

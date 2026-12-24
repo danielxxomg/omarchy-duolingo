@@ -47,7 +47,7 @@ function loadCommands() {
   src = src.replace(/^\.import\s+"Model\.js"\s+as\s+Model.*$/m, "const Model = __model;");
   const fn = new Function("__exports", "__model", src + `
     ;Object.assign(__exports, { USERNAME_RE, clampGoal, isBareNumber, parseGoalNumber,
-      VERBS, verbNamed, score, verbScore, split, args, suggest, row, parse,
+      VERBS, verbNamed, score, verbScore, split, args, parse,
       execute, contextOf, helpRows })`);
   const exports = {};
   fn(exports, model);
@@ -423,17 +423,6 @@ test("username validates format", () => {
   assert.equal(commands.parse("username Emma_Learns", ctx).ok, true);
 });
 
-test("suggest ranks exact match above fuzzy", () => {
-  const rows = commands.suggest("streak", ctx);
-  assert.equal(rows[0].verb, "streak");
-});
-
-test("suggest empty input returns starters", () => {
-  const rows = commands.suggest("", ctx);
-  assert.ok(rows.length > 0);
-  assert.equal(rows[0].verb, "practice");
-});
-
 test("contextOf handles missing service", () => {
   const c = commands.contextOf(null);
   assert.equal(c.hasData, false);
@@ -464,4 +453,26 @@ test("abbreviations never reach the commands that change reminders", () => {
   assert.equal(commands.parse("re", {}).verb, "refresh");
   for (const short of ["sk", "res", "lat"]) assert.notEqual(commands.parse(short, {}).ok && commands.parse(short, {}).verb, "skip");
   assert.equal(commands.parse("ski", {}).ok, false);
+});
+
+test("help lists every command in the terminal", () => {
+  const help = commands.execute({}, commands.parse("help", {}));
+  for (const verb of ["practice", "username <name>", "goal <number>", "later", "skip", "resume", "history", "help"])
+    assert.ok(help.split("\n").some((line) => line.startsWith(verb + " ")), verb);
+});
+
+test("history prints the last seven days in the terminal", () => {
+  const weekHistory = Array.from({ length: 7 }, (_, i) =>
+    ({ dayKey: `2026-12-${18 + i}`, xpEarned: i * 10, streakAtDay: i }));
+  const service = { userData: { valid: true, username: "emma", streak: 6 }, weekHistory };
+  const lines = commands.execute(service, commands.parse("history", {})).split("\n");
+  assert.equal(lines.length, 7);
+  assert.equal(lines[6], "2026-12-24  60 XP  streak 6");
+  assert.equal(commands.execute({ userData: null, weekHistory }, commands.parse("history", {})), "No Duolingo data yet");
+});
+
+test("the manifest leaves the overlay to the shell, which opens the panel instead", () => {
+  const manifest = JSON.parse(readFileSync(join(ROOT, "manifest.json"), "utf8"));
+  assert.deepEqual(manifest.kinds, ["bar-widget", "service"]);
+  assert.deepEqual(manifest.entryPoints, { barWidget: "BarWidget.qml", service: "Service.qml" });
 });

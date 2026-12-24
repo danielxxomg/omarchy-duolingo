@@ -286,19 +286,15 @@ Item {
 
   signal requestPanelToggle()
   signal requestPanelOpen()
-  signal requestOverlayClose()
+  signal requestPanelClose()
 
   function runCommand(text) {
     var parsed = Commands.parse(text, Commands.contextOf(root))
     if (!parsed.ok) return parsed.error || "Nothing to do"
-    if (parsed.ui === "close") { root.requestOverlayClose(); return parsed.preview }
+    if (parsed.ui === "close") { root.requestPanelClose(); return parsed.preview }
     if (parsed.ui === "open") { root.requestPanelOpen(); return parsed.preview }
     if (parsed.ui) return parsed.preview
     return Commands.execute(root, parsed)
-  }
-
-  function openOverlay() {
-    if (root.shell && typeof root.shell.toggle === "function") root.shell.toggle("user.duolingo", "{}")
   }
 
   function loadInitialBarConfig() {
@@ -461,9 +457,10 @@ Item {
       return "Toggling panel…"
     }
 
+    // The overlay window is gone since 2.0; its shortcut opens the panel.
     function overlay(): string {
-      root.openOverlay()
-      return "Opening overlay…"
+      root.requestPanelToggle()
+      return "Toggling panel…"
     }
 
     function run(line: string): string {

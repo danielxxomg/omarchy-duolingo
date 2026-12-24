@@ -31,6 +31,7 @@ BarWidget {
     target: root.service
     function onRequestPanelToggle() { root.togglePanel() }
     function onRequestPanelOpen() { root.open() }
+    function onRequestPanelClose() { root.close() }
     function onLessonCompleted() { if (!root.reducedMotion) celebration.restart() }
   }
 
