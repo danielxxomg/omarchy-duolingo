@@ -395,7 +395,7 @@ Panel {
               }
 
               ActionChip {
-                visible: root.lastUsername !== ""
+                visible: root.lastUsername !== "" && !root.hasConfiguredUsername
                 label: "Reconnect @" + root.lastUsername
                 onActivated: root.persistSettings({ username: root.lastUsername })
               }

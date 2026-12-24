@@ -73,24 +73,22 @@ def fetch(username, deadline=None):
         try:
             body = _http_fetch(username, deadline)
         except UpstreamError as exc:
-            return json.dumps({"valid": False, "error": str(exc)}), 1
+            return _failure(username, str(exc))
         if body is not None:
             try:
                 data = normalize(body)
             except UserNotFoundError as exc:
-                return json.dumps({"valid": False, "error": str(exc)}), 1
+                return _failure(username, str(exc))
             if data is not None:
                 _cache_write(json.dumps(data))
                 return json.dumps(data), 0
             # Unparseable/oversized response from upstream: hard error.
-            return json.dumps({"valid": False,
-                               "error": "Invalid Duolingo response"}), 1
+            return _failure(username, "Invalid Duolingo response")
         # Transport failure: the last saved answer for this same account.
         cached = _cache_read()
         if cached is not None and cached["username"].lower() == username.lower():
             return _emit_cached(cached)
-        return json.dumps({"valid": False,
-                           "error": "Network error fetching Duolingo data"}), 1
+        return _failure(username, "Network error fetching Duolingo data")
     return _needs_username(_cache_read())
 
 
@@ -101,6 +99,11 @@ def fetch_undetected(deadline=None):
     """
     cached = _cache_read()
     return fetch(cached["username"] if cached else "", deadline)
+
+
+def _failure(username, error):
+    # Names the account, so the reader never keeps showing a different one.
+    return json.dumps({"valid": False, "error": error, "username": username}), 1
 
 
 def _emit_cached(cached):

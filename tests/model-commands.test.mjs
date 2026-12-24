@@ -202,6 +202,15 @@ test("applyFetch drops the previous account when the new one fails", () => {
     { userData: failure, isStale: false, lastError: "User not found on Duolingo", record: false });
 });
 
+test("applyFetch drops the previous account when a newly detected one fails", () => {
+  const live = model.parseUserData(JSON.stringify(NORMALIZED));
+  const failureOf = (username) => model.parseUserData(JSON.stringify({ valid: false, error: "HTTP 500", username }));
+  assert.equal(model.applyFetch(live, failureOf("someone_else"), "").userData.valid, false);
+  assert.equal(model.applyFetch(live, failureOf("EMMA_learn"), "").userData, live);
+  assert.equal(model.applyFetch(live, failureOf(undefined), "").userData, live, "helper gave no account");
+  assert.equal(failureOf("<b>x</b>").username, "");
+});
+
 test("parseUserData skips malformed courses", () => {
   const r = model.parseUserData(JSON.stringify({ ...NORMALIZED, courses: [null, 3, NORMALIZED.courses[1]] }));
   assert.equal(r.valid, true);
@@ -233,6 +242,15 @@ test("reminderDue asks again before trusting an old answer", () => {
   assert.equal(model.reminderDue({ ...base, userData: { valid: true, streakExtendedToday: false } }, 20, 20), "refresh");
   assert.equal(model.reminderDue({ ...base, userData: { valid: true, streakExtendedToday: true } }, 20, 20), "");
   assert.equal(model.reminderDue({ ...base, userData: { valid: true, streakExtendedToday: false } }, 19, 20), "");
+});
+
+test("reminderDue retries an old failure before the offline reminder", () => {
+  const stale = { valid: true, streakExtendedToday: false };
+  const base = { isStale: true, failed: true, hasHistory: true, practicedToday: false, userData: stale };
+  assert.equal(model.reminderDue({ ...base, answerAgeMs: 15 * 60 * 1000 }, 20, 20), "refresh");
+  assert.equal(model.reminderDue({ ...base, answerAgeMs: 0 }, 20, 20), "offline", "the retry failed too");
+  assert.equal(model.reminderDue({ ...base, answerAgeMs: 15 * 60 * 1000, practicedToday: true }, 20, 20), "");
+  assert.equal(model.reminderDue({ ...base, answerAgeMs: 15 * 60 * 1000 }, 19, 20), "");
 });
 
 test("reminderDue while offline", () => {

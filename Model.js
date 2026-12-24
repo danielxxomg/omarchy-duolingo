@@ -63,7 +63,8 @@ function parseUserData(rawText) {
   if (!parsed || parsed.valid !== true || !Array.isArray(parsed.courses)) {
     var failure = invalidUserData(parsed && parsed.error ? String(parsed.error) : "User not found on Duolingo")
     failure.needsUsername = !!parsed && parsed.needsUsername === true
-    failure.lastUsername = parsed && USERNAME_RE.test(String(parsed.lastUsername || "")) ? parsed.lastUsername : ""
+    failure.lastUsername = cleanUsername(parsed && parsed.lastUsername)
+    failure.username = cleanUsername(parsed && parsed.username)
     return failure
   }
 
@@ -91,8 +92,10 @@ function parseUserData(rawText) {
 }
 
 function invalidUserData(error) {
-  return { valid: false, error: error, needsUsername: false, lastUsername: "" }
+  return { valid: false, error: error, needsUsername: false, lastUsername: "", username: "" }
 }
+
+function cleanUsername(value) { return USERNAME_RE.test(String(value || "")) ? String(value) : "" }
 
 function isObject(value) { return !!value && typeof value === "object" }
 
@@ -128,14 +131,15 @@ function withDay(data, day) {
 
 // What the plugin should show after a fetch, and whether the answer is a real
 // observation of today that belongs in the history. `account` is the configured
-// username, empty when it is detected.
+// username, empty when it is detected; a failure then names the one it asked for.
 function applyFetch(previous, incoming, account) {
   if (incoming.valid && !incoming.fromCache)
     return { userData: incoming, isStale: false, lastError: "", record: true }
   if (incoming.valid)
     return { userData: incoming, isStale: true, lastError: "Duolingo is unreachable", record: false }
   var error = incoming.error || "Failed to fetch Duolingo data"
-  var sameAccount = !account || (!!previous && String(previous.username).toLowerCase() === account.toLowerCase())
+  var asked = account || incoming.username || ""
+  var sameAccount = !asked || (!!previous && String(previous.username).toLowerCase() === asked.toLowerCase())
   if (previous && previous.valid && sameAccount && !incoming.needsUsername)
     return { userData: previous, isStale: true, lastError: error, record: false }
   return { userData: incoming, isStale: false, lastError: error, record: false }
@@ -152,9 +156,13 @@ function reminderDue(state, hour, remindHour) {
   var known = !!(data && data.valid)
   if (hour < remindHour) return ""
   if (known && data.streakExtendedToday) return ""
-  if (known && !state.isStale) return state.answerAgeMs > MAX_ANSWER_AGE_MS ? "refresh" : "pending"
-  if (state.practicedToday || !state.failed || (data && data.needsUsername)) return ""
-  return known || state.hasHistory ? "offline" : ""
+  var due = "pending"
+  if (!known || state.isStale) {
+    if (state.practicedToday || !state.failed || (data && data.needsUsername)) return ""
+    if (!known && !state.hasHistory) return ""
+    due = "offline"
+  }
+  return state.answerAgeMs > MAX_ANSWER_AGE_MS ? "refresh" : due
 }
 
 // This widget's entry in the bar config, whichever section holds it.

@@ -172,6 +172,18 @@ class TestRefusals(FetchDuoTestBase):
         self.assertEqual(json.loads(out)["streak"], 12)
         self.assertFalse(json.loads(out)["fromCache"])
 
+    def test_failures_name_the_account_that_was_asked(self):
+        users = self.fake_response(self.body([]))
+        with mock.patch.object(self.mod.urllib.request, "urlopen", return_value=users):
+            out, code = self.mod.fetch("emma_learn", deadline=time.monotonic() + 10)
+        self.assertEqual(code, 1)
+        self.assertEqual(json.loads(out)["username"], "emma_learn")
+        with mock.patch.object(self.mod, "_http_fetch", return_value=None):
+            out, _ = self.mod.fetch("emma_learn", deadline=time.monotonic() + 10)
+        self.assertEqual(json.loads(out)["username"], "emma_learn")
+        out, _ = self.mod.fetch("not a name!", deadline=time.monotonic() + 10)
+        self.assertNotIn("not a name!", out)
+
     def test_failed_detection_without_a_last_account_needs_a_username(self):
         out, _ = self.mod.fetch_undetected(deadline=time.monotonic() + 10)
         self.assertTrue(json.loads(out)["needsUsername"])

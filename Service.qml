@@ -53,7 +53,10 @@ Item {
   property bool dead: false
 
   readonly property int xpToday: Model.xpToday(root.userData, root.history)
-  readonly property var weekHistory: Model.weekHistory(root.history)
+  readonly property var weekHistory: {
+    root.currentDay // a new day moves the strip even when the history did not change
+    return Model.weekHistory(root.history)
+  }
   readonly property real goalFraction: Model.fraction(root.xpToday, root.goalXp)
   readonly property bool goalMet: root.xpToday >= root.goalXp
 

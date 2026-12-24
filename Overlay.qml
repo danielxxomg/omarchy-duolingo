@@ -880,7 +880,7 @@ Item {
                     font.letterSpacing: 1.2
                   }
                   Text {
-                    text: root.ready ? String(root.streak) + " days" + (root.streakExtendedToday ? " — done today" : " — pending") : "No data yet"
+                    text: root.ready ? String(root.streak) + " days" + (root.streakExtendedToday ? " — done today" : root.service && root.service.isStale ? " — offline" : " — pending") : "No data yet"
                     color: root.ink
                     font.family: root.fontFamily
                     font.pixelSize: Style.font.subtitle
