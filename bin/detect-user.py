@@ -13,14 +13,13 @@ import base64
 import glob
 import gzip
 import io
-import json
 import os
 import re
 import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from duoio import DuoIOError, open_regular_nofollow
+from duoio import DuoIOError, open_regular_nofollow, parse_json
 
 MAX_FILE_SIZE = 16 * 1024 * 1024
 MAX_TOTAL_BYTES = 64 * 1024 * 1024
@@ -204,13 +203,13 @@ def _decode_candidate(encoded):
     except (OSError, EOFError):
         return ""
     try:
-        data = json.loads(raw.decode("utf-8"))
+        data = parse_json(raw.decode("utf-8"))
     except (ValueError, UnicodeDecodeError):
         return ""
     redux = data.get("state", {}).get("redux", {})
     if isinstance(redux, str):
         try:
-            redux = json.loads(redux)
+            redux = parse_json(redux)
         except ValueError:
             return ""
     if not isinstance(redux, dict):

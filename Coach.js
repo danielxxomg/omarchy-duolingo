@@ -149,7 +149,8 @@ function remindMinute(input) {
 // input: { minute, pendingMinute (last seen pending today, or -1), prompted, remindAt, refreshMinutes }
 function practiceMinute(input) {
   var maxGap = Math.min(LEARN_MAX_GAP, Math.max(LEARN_GAP, input.refreshMinutes + 5))
-  if (input.pendingMinute < 0 || input.minute - input.pendingMinute > maxGap) return -1
+  var gap = input.minute - input.pendingMinute // negative when the clock went back
+  if (input.pendingMinute < 0 || gap < 0 || gap > maxGap) return -1
   var middle = Math.round((input.minute + input.pendingMinute) / 2)
   return input.prompted ? Math.min(middle, input.remindAt) : middle
 }

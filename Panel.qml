@@ -87,8 +87,8 @@ Panel {
         switch (key.toLowerCase()) {
         case "s": root.settingsOpen = !root.settingsOpen; break
         case "r": if (root.service) root.service.refresh(); break
-        case "m": if (root.reminding) root.service.remindLater(); break
-        case "n": if (root.pending) root.service.skipToday(); break
+        case "m": if (root.reminding && !root.settingsOpen) root.service.remindLater(); break
+        case "n": if (root.pending && !root.settingsOpen) root.service.skipToday(); break
         case "q": root.close(); break
         }
       }

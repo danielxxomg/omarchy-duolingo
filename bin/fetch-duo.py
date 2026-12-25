@@ -28,6 +28,7 @@ from duoio import (  # noqa: E402
     DuoIOError,
     atomic_write_dirfd,
     open_regular_nofollow,
+    parse_json,
     read_bounded,
 )
 
@@ -181,7 +182,7 @@ def normalize(body):
     Returns a dict or None when the response violates the schema.
     """
     try:
-        parsed = json.loads(body.decode("utf-8"))
+        parsed = parse_json(body.decode("utf-8"))
     except (ValueError, UnicodeDecodeError):
         return None
     if not isinstance(parsed, dict):
@@ -335,7 +336,7 @@ def _cache_read():
         os.close(fd)
         os.close(dirfd)
     try:
-        data = json.loads(raw.decode("utf-8"))
+        data = parse_json(raw.decode("utf-8"))
     except (ValueError, UnicodeDecodeError):
         return None
     # Files written before 1.5.0 hold the raw upstream answer; ignore them.

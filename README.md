@@ -42,7 +42,7 @@ omarchy-shell user.duolingo status
 A small coach on your bar that helps you do one lesson a day.
 
 1. **It nudges.** An hour before your lesson time the pill changes color and Duo hops now and then.
-2. **It reminds, once.** At your hour, a notification with **Practice**, **In 30 min** and **Not today**. If the day is ending, one last call at 22:00.
+2. **It reminds, once.** At your hour, a notification with **Practice**, **In 30 min** and **Not today**. If the day is ending, one last call at 22:00. With a late hour, it comes an hour after the reminder; from 22:00 on, the reminder is the last call.
 3. **You practice.** One click opens Duolingo. The plugin watches for the lesson, so there is nothing to mark by hand.
 4. **It celebrates.** When the lesson is detected, Duo does a flip.
 

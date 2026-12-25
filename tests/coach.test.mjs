@@ -163,6 +163,7 @@ test("the practice time is only learned when the lesson was seen pending shortly
   assert.equal(coach.practiceMinute({ ...seen, pendingMinute: at("16:20"), refreshMinutes: 120 }), at("17:20"),
     "a long refresh interval explains a long gap");
   assert.equal(coach.practiceMinute({ ...seen, pendingMinute: at("08:20"), refreshMinutes: 1440 }), -1);
+  assert.equal(coach.practiceMinute({ ...seen, minute: at("01:10"), pendingMinute: at("01:55") }), -1, "the clock went back");
 });
 
 test("a prompted lesson does not push the usual hour later", () => {

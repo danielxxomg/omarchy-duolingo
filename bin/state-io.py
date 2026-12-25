@@ -15,7 +15,6 @@ Usage:
   state-io.py write  < rev-file  (payload on stdin, rev passed via fd 0? no —)
   state-io.py write REVFILE < payload
 """
-import json
 import os
 import sys
 import time
@@ -26,6 +25,7 @@ from duoio import (  # noqa: E402
     RevConflict,
     atomic_write_dirfd,
     open_regular_nofollow,
+    parse_json,
     read_bounded,
 )
 
@@ -73,7 +73,7 @@ def set_aside_damaged(dirfd, name):
     except (DuoIOError, OSError):
         return  # missing, or not a plain file: the write itself decides
     try:
-        readable = isinstance(json.loads(read_bounded(fd, MAX_STATE_BYTES), parse_constant=refuse_constant), dict)
+        readable = isinstance(parse_json(read_bounded(fd, MAX_STATE_BYTES), parse_constant=refuse_constant), dict)
     except (DuoIOError, ValueError):
         readable = False
     finally:

@@ -13,7 +13,7 @@ After `omarchy plugin update user.duolingo`, run `omarchy restart shell`: the sh
 
 ### Added
 
-- **Reminders with buttons**: Practice, In 30 min and Not today. One reminder, then one last call at 22:00. Do Not Disturb is respected, and a shell restart no longer repeats them.
+- **Reminders with buttons**: Practice, In 30 min and Not today. One reminder, then one last call at 22:00, or later when your hour is late. Do Not Disturb is respected, and a shell restart no longer repeats them.
 - **Your usual hour**: after seven days of practice, reminders move to the hour you usually study. It is learned and kept on your computer; an hour you chose stays.
 - **Practice sessions**: opening Duolingo from the widget watches for your lesson and celebrates it, with something extra on milestones.
 - **The day at a glance**: the pill and its tooltip show whether it is early, almost time, time, last call, a day off or done.

@@ -71,6 +71,13 @@ class TestExtraction(DetectUserTestBase):
         path = self.write("store", b'"' + cut + b'"')
         self.assertEqual(self.mod.find_username([path]), "")
 
+    def test_record_nested_too_deeply_is_rejected(self):
+        deep = "[" * 100000 + "]" * 100000
+        for payload in (deep, json.dumps({"state": {"redux": deep}})):
+            record = b'"' + base64.b64encode(gzip.compress(payload.encode(), mtime=0)) + b'"'
+            path = self.write("store", record)
+            self.assertEqual(self.mod.find_username([path]), "")
+
     def test_invalid_b64_rejected(self):
         path = self.write("store", b'"H4sIAAAAA!!!not-base64!!!"')
         self.assertEqual(self.mod.find_username([path]), "")

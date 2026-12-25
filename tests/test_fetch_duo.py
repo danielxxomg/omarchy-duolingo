@@ -122,6 +122,12 @@ class TestRefusals(FetchDuoTestBase):
             out, code = self.mod.fetch("x", deadline=time.monotonic() + 10)
         self.assertFalse(json.loads(out)["valid"])
 
+    def test_answer_nested_too_deeply_is_rejected(self):
+        with mock.patch.object(self.mod.urllib.request, "urlopen",
+                               return_value=self.fake_response(b"[" * 100000 + b"]" * 100000)):
+            out, code = self.mod.fetch("x", deadline=time.monotonic() + 10)
+        self.assertFalse(json.loads(out)["valid"])
+
     def test_string_lengths_capped(self):
         users = [{"username": "u" * 300, "streak": 1, "totalXp": 1, "courses": []}]
         with mock.patch.object(self.mod.urllib.request, "urlopen",

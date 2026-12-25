@@ -79,12 +79,14 @@ Item {
   readonly property bool tracked: (root.userData !== null && root.userData.valid === true)
     || Object.keys(root.accountHistory.days).length > 0
 
-  // When the lesson was last seen pending today, or -1.
+  // When and for whom the lesson was last seen pending today; -1 is never.
   property int pendingMinute: -1
+  property string pendingAccount: ""
   // The message being sent, and until when Do Not Disturb holds the next try.
   property string sending: ""
   property string sendingDay: ""
   property int heldUntil: 0
+  property int failedSends: 0
   property string notificationId: "0"
 
   signal lessonCompleted(int streak, bool milestone)
@@ -102,6 +104,22 @@ Item {
   function setCoachState(next) {
     root.coachState = next
     root.saveHistory()
+  }
+
+  // What the user asks for. Before the saved state is read, it is asked again
+  // on top of that state.
+  property var earlyRequests: []
+
+  function changeCoachState(request) {
+    if (!root.historyLoaded) root.earlyRequests = root.earlyRequests.concat(request)
+    root.setCoachState(request(root.coachState))
+  }
+
+  function restoreCoachState(saved) {
+    var state = Coach.stateFor(saved, root.currentDay)
+    root.coachState = root.earlyRequests.reduce(function(current, request) { return request(current) }, state)
+    if (root.earlyRequests.length > 0) root.saveQueued = true
+    root.earlyRequests = []
   }
 
   function checkCoach() {
@@ -135,15 +153,25 @@ Item {
     var message = root.sending
     root.sending = ""
     if (root.sendingDay !== root.currentDay) return // midnight passed: that was yesterday's
-    if (code === 10) root.heldUntil = root.currentMinute + 15 // Do Not Disturb: the bar still shows it
-    else root.setCoachState(Coach.markSent(root.coachState, message))
+    if (code === 10) { // Do Not Disturb: the bar still shows it
+      root.heldUntil = root.currentMinute + 15
+      return
+    }
+    // Three tries at most: a sender may fail after showing the message.
+    if (code !== 0 && ++root.failedSends < 3) {
+      root.heldUntil = root.currentMinute + 5
+      return
+    }
+    root.failedSends = 0
+    root.setCoachState(Coach.markSent(root.coachState, message))
   }
 
   function remindLater(day) {
     root.followClock()
     if (Coach.isExpired(day, root.currentDay)) return root.say("reply.expired")
     if (root.lessonStatus === "done") return root.say("reply.done")
-    root.setCoachState(Coach.snooze(root.coachState, root.minuteOfDay()))
+    var minute = root.minuteOfDay()
+    root.changeCoachState(function(state) { return Coach.snooze(state, minute) })
     root.heldUntil = 0
     if (root.coachState.snoozedUntil === 0) return root.say("reply.skip")
     return Strings.t(root.language, "reply.later",
@@ -154,12 +182,12 @@ Item {
     root.followClock()
     if (Coach.isExpired(day, root.currentDay)) return root.say("reply.expired")
     if (root.lessonStatus === "done") return root.say("reply.done")
-    root.setCoachState(Coach.skip(root.coachState))
+    root.changeCoachState(Coach.skip)
     return root.say("reply.skip")
   }
 
   function resumeToday() {
-    root.setCoachState(Coach.resume(root.coachState))
+    root.changeCoachState(Coach.resume)
     return root.say("reply.resume")
   }
 
@@ -196,9 +224,11 @@ Item {
   function recordAnswer(data) {
     var minute = root.minuteOfDay()
     var completed = data.streakExtendedToday && root.pendingMinute >= 0
+      && Model.sameAccount(root.pendingAccount, data.username)
     var practicedAt = !completed ? -1 : Coach.practiceMinute({ minute: minute, pendingMinute: root.pendingMinute,
       prompted: root.coachState.prompted, remindAt: root.remindAt, refreshMinutes: root.refreshMinutes })
     root.pendingMinute = data.streakExtendedToday ? -1 : minute
+    root.pendingAccount = data.username
     root.history = Model.recordDay(root.history, data, root.currentDay, practicedAt)
     root.saveHistory()
     if (completed) root.celebrate(data.streak)
@@ -238,7 +268,6 @@ Item {
       root.refreshQueued = root.refreshQueued || root.accountKey() !== root.fetchedAccount
       return
     }
-    if (root.accountKey() !== root.fetchedAccount) root.pendingMinute = -1
     root.fetching = true
     root.fetchedAccount = root.accountKey()
     var command = [root.pluginDir + "/bin/fetch-duo.py"]
@@ -395,7 +424,7 @@ Item {
         root.diskRev = parsed && isFinite(Number(parsed.rev)) ? Math.max(0, Math.round(Number(parsed.rev))) : 0
         root.history = Model.normalizeHistory(parsed)
         // A reload after a refused save must not forget what was sent today.
-        if (!root.historyLoaded) root.coachState = Coach.stateFor(root.history.coach, root.currentDay)
+        if (!root.historyLoaded) root.restoreCoachState(root.history.coach)
         root.historyLoaded = true
         if (root.saveQueued) { root.saveQueued = false; root.saveHistory() }
         root.checkCoach()
