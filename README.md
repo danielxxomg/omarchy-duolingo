@@ -173,6 +173,15 @@ omarchy-shell user.duolingo run "<command>"   # Run a command from the table abo
 
 ---
 
+## Updating
+
+```bash
+omarchy plugin update user.duolingo
+omarchy restart shell
+```
+
+Plugins do not update on their own, and `omarchy update` leaves them as they are. The restart matters: until then, the shell keeps running the previous version. Your settings and history stay.
+
 ## Removal
 
 ```bash
