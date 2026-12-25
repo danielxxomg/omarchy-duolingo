@@ -19,7 +19,7 @@ function loadLibrary(name) {
   if (/^\.import\s+"Model\.js"\s+as\s+Model/m.test(src)) {
     src = src.replace(/^\.import\s+"Model\.js"\s+as\s+Model.*$/m, "const Model = __model;");
   }
-  new Function("__exports", "__model", src + "\n;Object.assign(__exports, { dayKey, pad2, FLAG_MAP, getLanguageFlag, parseUserData, formatMemberSince, formatNumber, barText, tooltipText, statusSummary, emptyHistory, pruneHistory, normalizeHistory, xpToday, weekHistory, fraction })")(exports, model);
+  new Function("__exports", "__model", src + "\n;Object.assign(__exports, { dayKey, pad2, FLAG_MAP, getLanguageFlag, parseUserData, memberYear, formatNumber, statusSummary, emptyHistory, pruneHistory, normalizeHistory, xpToday, weekHistory, fraction })")(exports, model);
   return exports;
 }
 
@@ -34,9 +34,9 @@ function loadLibraryInto(exports, name) {
   src = src.replace(/^\.pragma library.*$/m, "");
   const fn = new Function("__exports", src + `
     ;Object.assign(__exports, { pad2, dayKey, FLAG_MAP, getLanguageFlag, parseUserData,
-      formatMemberSince, formatNumber, barText, tooltipText, statusSummary, emptyHistory, keyToDate,
+      memberYear, formatNumber, statusSummary, emptyHistory, keyToDate,
       shiftDay, pruneHistory, normalizeHistory, xpToday, weekHistory, fraction,
-      practicedOn, withDay, applyFetch, reminderDue, findWidgetEntry })`);
+      practicedOn, withDay, applyFetch, findWidgetEntry })`);
   fn(exports);
 }
 
@@ -47,7 +47,7 @@ function loadCommands() {
   src = src.replace(/^\.import\s+"Model\.js"\s+as\s+Model.*$/m, "const Model = __model;");
   const fn = new Function("__exports", "__model", src + `
     ;Object.assign(__exports, { USERNAME_RE, clampGoal, isBareNumber, parseGoalNumber,
-      VERBS, verbNamed, score, verbScore, split, args, suggest, row, parse,
+      VERBS, verbNamed, score, verbScore, split, args, parse,
       execute, contextOf, helpRows })`);
   const exports = {};
   fn(exports, model);
@@ -111,22 +111,22 @@ test("parseUserData fills in missing profile fields", () => {
   assert.equal(rNoLongest.longestStreak, 8);
 });
 
-test("formatMemberSince formats timestamps into year string and rejects invalid values", () => {
+test("memberYear formats timestamps into year string and rejects invalid values", () => {
   // Seconds timestamp (2021)
-  assert.equal(model.formatMemberSince(1612345678), "Member since 2021");
+  assert.equal(model.memberYear(1612345678), "2021");
   // Milliseconds timestamp (2021)
-  assert.equal(model.formatMemberSince(1612345678000), "Member since 2021");
+  assert.equal(model.memberYear(1612345678000), "2021");
   // Earlier year (2018)
-  assert.equal(model.formatMemberSince(1546300800), "Member since 2019");
+  assert.equal(model.memberYear(1546300800), "2019");
 
   // Invalid / null / empty
-  assert.equal(model.formatMemberSince(null), "");
-  assert.equal(model.formatMemberSince(undefined), "");
-  assert.equal(model.formatMemberSince(0), "");
-  assert.equal(model.formatMemberSince(-100), "");
-  assert.equal(model.formatMemberSince("invalid"), "");
-  assert.equal(model.formatMemberSince(NaN), "");
-  assert.equal(model.formatMemberSince({}), "");
+  assert.equal(model.memberYear(null), "");
+  assert.equal(model.memberYear(undefined), "");
+  assert.equal(model.memberYear(0), "");
+  assert.equal(model.memberYear(-100), "");
+  assert.equal(model.memberYear("invalid"), "");
+  assert.equal(model.memberYear(NaN), "");
+  assert.equal(model.memberYear({}), "");
 });
 
 test("parseUserData surfaces helper error strings", () => {
@@ -148,13 +148,6 @@ test("parseUserData reports a missing username and the last known one", () => {
 test("parseUserData drops an unsafe last username", () => {
   const r = model.parseUserData(JSON.stringify({ valid: false, error: "x", needsUsername: true, lastUsername: "<img src=x>" }));
   assert.equal(r.lastUsername, "");
-});
-
-test("tooltipText does not claim a pending lesson while offline", () => {
-  const data = model.parseUserData(JSON.stringify({ ...NORMALIZED, streakEndDate: YESTERDAY }));
-  assert.match(model.tooltipText(data, false), /Daily lesson pending/);
-  assert.match(model.tooltipText(data, true), /Offline, showing last saved data/);
-  assert.doesNotMatch(model.tooltipText(data, true), /pending/);
 });
 
 // --- Today's lesson and freshness -------------------------------------------
@@ -223,44 +216,6 @@ test("applyFetch clears old data when no username is set", () => {
   const r = model.applyFetch(live, none);
   assert.equal(r.userData, none);
   assert.equal(r.isStale, false);
-});
-
-test("reminderDue speaks only when the lesson is really pending", () => {
-  const pending = { valid: true, streakExtendedToday: false };
-  const done = { valid: true, streakExtendedToday: true };
-  const base = { isStale: false, failed: false, hasHistory: true, practicedToday: false, answerAgeMs: 1000 };
-  assert.equal(model.reminderDue({ ...base, userData: pending }, 20, 20), "pending");
-  assert.equal(model.reminderDue({ ...base, userData: pending }, 19, 20), "");
-  assert.equal(model.reminderDue({ ...base, userData: done }, 23, 20), "");
-  assert.equal(model.reminderDue({ ...base, userData: null }, 23, 20), "", "first fetch still running");
-  assert.equal(model.reminderDue({ ...base, userData: pending, practicedToday: true }, 20, 20), "pending",
-    "live data wins over a history that may belong to another account");
-});
-
-test("reminderDue asks again before trusting an old answer", () => {
-  const base = { isStale: false, failed: false, hasHistory: true, practicedToday: false, answerAgeMs: 15 * 60 * 1000 };
-  assert.equal(model.reminderDue({ ...base, userData: { valid: true, streakExtendedToday: false } }, 20, 20), "refresh");
-  assert.equal(model.reminderDue({ ...base, userData: { valid: true, streakExtendedToday: true } }, 20, 20), "");
-  assert.equal(model.reminderDue({ ...base, userData: { valid: true, streakExtendedToday: false } }, 19, 20), "");
-});
-
-test("reminderDue retries an old failure before the offline reminder", () => {
-  const stale = { valid: true, streakExtendedToday: false };
-  const base = { isStale: true, failed: true, hasHistory: true, practicedToday: false, userData: stale };
-  assert.equal(model.reminderDue({ ...base, answerAgeMs: 15 * 60 * 1000 }, 20, 20), "refresh");
-  assert.equal(model.reminderDue({ ...base, answerAgeMs: 0 }, 20, 20), "offline", "the retry failed too");
-  assert.equal(model.reminderDue({ ...base, answerAgeMs: 15 * 60 * 1000, practicedToday: true }, 20, 20), "");
-  assert.equal(model.reminderDue({ ...base, answerAgeMs: 15 * 60 * 1000 }, 19, 20), "");
-});
-
-test("reminderDue while offline", () => {
-  const stale = { valid: true, streakExtendedToday: false };
-  const base = { isStale: true, failed: true, hasHistory: true, practicedToday: false };
-  assert.equal(model.reminderDue({ ...base, userData: stale }, 20, 20), "offline");
-  assert.equal(model.reminderDue({ ...base, userData: stale, practicedToday: true }, 20, 20), "");
-  assert.equal(model.reminderDue({ ...base, isStale: false, userData: { valid: false } }, 20, 20), "offline");
-  assert.equal(model.reminderDue({ ...base, isStale: false, hasHistory: false, userData: { valid: false } }, 20, 20), "");
-  assert.equal(model.reminderDue({ ...base, isStale: false, userData: { valid: false, needsUsername: true } }, 20, 20), "");
 });
 
 test("findWidgetEntry looks in every bar section", () => {
@@ -368,44 +323,9 @@ test("pruneHistory drops keys older than 366 days", () => {
 
 // --- Model presentation ------------------------------------------------------
 
-test("barText shows streak or xp", () => {
-  assert.equal(model.barText({ valid: true, streak: 7, totalXp: 1234 }, false), "7");
-  assert.equal(model.barText({ valid: true, streak: 7, totalXp: 1234 }, true), "1,234 XP");
-  assert.equal(model.barText({ valid: false }, false), "Duo");
-});
-
 test("formatNumber adds thousands separators", () => {
   assert.equal(model.formatNumber(1234567), "1,234,567");
   assert.equal(model.formatNumber(999), "999");
-});
-
-test("tooltipText formats streak, best streak, xp, and status", () => {
-  const withRecord = {
-    valid: true,
-    username: "emma_learn",
-    streak: 12,
-    longestStreak: 45,
-    streakExtendedToday: true,
-    totalXp: 5000,
-  };
-  const textRecord = model.tooltipText(withRecord);
-  assert.match(textRecord, /12 day streak \(best: 45d\)/);
-  assert.match(textRecord, /5,000 XP/);
-  assert.match(textRecord, /Streak completed for today/);
-
-  const withoutRecord = {
-    valid: true,
-    username: "emma_learn",
-    streak: 12,
-    longestStreak: 12,
-    streakExtendedToday: false,
-    totalXp: 5000,
-  };
-  const textNoRecord = model.tooltipText(withoutRecord);
-  assert.match(textNoRecord, /12 day streak ·/);
-  assert.doesNotMatch(textNoRecord, /\(best:/);
-
-  assert.equal(model.tooltipText(null), "Duolingo: Set your username in settings.");
 });
 
 // --- Commands grammar ---------------------------------------------------------
@@ -461,17 +381,6 @@ test("username validates format", () => {
   assert.equal(commands.parse("username Emma_Learns", ctx).ok, true);
 });
 
-test("suggest ranks exact match above fuzzy", () => {
-  const rows = commands.suggest("streak", ctx);
-  assert.equal(rows[0].verb, "streak");
-});
-
-test("suggest empty input returns starters", () => {
-  const rows = commands.suggest("", ctx);
-  assert.ok(rows.length > 0);
-  assert.equal(rows[0].verb, "practice");
-});
-
 test("contextOf handles missing service", () => {
   const c = commands.contextOf(null);
   assert.equal(c.hasData, false);
@@ -483,4 +392,53 @@ test("helpRows include every verb with arg hints", () => {
   const names = rows.map((r) => r.name);
   assert.ok(names.some((n) => n.startsWith("goal <number>")));
   assert.ok(names.some((n) => n.startsWith("username <name>")));
+});
+test("coach commands reach the service and return its words", () => {
+  const asked = [];
+  const service = Object.fromEntries(["remindLater", "skipToday", "resumeToday"].map((name) =>
+    [name, () => { asked.push(name); return name + " reply"; }]));
+  for (const [line, name] of [["later", "remindLater"], ["snooze", "remindLater"], ["skip", "skipToday"],
+    ["not-today", "skipToday"], ["resume", "resumeToday"]]) {
+    const parsed = commands.parse(line, {});
+    assert.equal(parsed.ok, true, line);
+    assert.equal(commands.execute(service, parsed), name + " reply");
+    assert.equal(asked.pop(), name);
+  }
+});
+
+test("abbreviations never reach the commands that change reminders", () => {
+  assert.equal(commands.parse("s", {}).verb, "refresh");
+  assert.equal(commands.parse("re", {}).verb, "refresh");
+  for (const short of ["sk", "res", "lat"]) assert.notEqual(commands.parse(short, {}).ok && commands.parse(short, {}).verb, "skip");
+  assert.equal(commands.parse("ski", {}).ok, false);
+});
+
+test("help lists every command in the terminal", () => {
+  const help = commands.execute({}, commands.parse("help", {}));
+  for (const verb of ["practice", "username <name>", "goal <number>", "later", "skip", "resume", "history", "help"])
+    assert.ok(help.split("\n").some((line) => line.startsWith(verb + " ")), verb);
+});
+
+test("history prints the last seven days in the terminal", () => {
+  const weekHistory = Array.from({ length: 7 }, (_, i) =>
+    ({ dayKey: `2026-12-${18 + i}`, xpEarned: i * 10, streakAtDay: i, hasData: i !== 2 }));
+  const service = { userData: { valid: true, username: "emma", streak: 6 }, weekHistory };
+  const lines = commands.execute(service, commands.parse("history", {})).split("\n");
+  assert.equal(lines.length, 7);
+  assert.equal(lines[6], "2026-12-24  60 XP  streak 6");
+  assert.equal(lines[2], "2026-12-20  no data");
+  assert.equal(commands.execute({ userData: null, weekHistory }, commands.parse("history", {})), "No Duolingo data yet");
+});
+
+test("the manifest leaves the overlay to the shell, which opens the panel instead", () => {
+  const manifest = JSON.parse(readFileSync(join(ROOT, "manifest.json"), "utf8"));
+  assert.deepEqual(manifest.kinds, ["bar-widget", "service"]);
+  assert.deepEqual(manifest.entryPoints, { barWidget: "BarWidget.qml", service: "Service.qml" });
+});
+
+test("a notification button carries the day it was sent", () => {
+  const asked = [];
+  const service = { remindLater: (day) => asked.push(["later", day]), skipToday: (day) => asked.push(["skip", day]) };
+  for (const line of ["skip 2026-12-24", "later 2026-12-24", "skip"]) commands.execute(service, commands.parse(line, {}));
+  assert.deepEqual(asked, [["skip", "2026-12-24"], ["later", "2026-12-24"], ["skip", ""]]);
 });

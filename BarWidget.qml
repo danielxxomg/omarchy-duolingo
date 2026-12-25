@@ -1,9 +1,9 @@
 import QtQuick
-import QtQuick.Shapes
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
+import "Strings.js" as Strings
 
 BarWidget {
   id: root
@@ -20,29 +20,19 @@ BarWidget {
   readonly property color barTextColor: bar ? (bar.barForeground || bar.foreground) : Commons.Color.foreground
 
   readonly property var userData: service ? service.userData : null
+  readonly property bool hasData: userData ? userData.valid === true : false
   readonly property bool fetching: service ? service.fetching === true : false
-  readonly property bool stale: service ? service.isStale === true : false
-  readonly property string lastError: service ? service.lastError : ""
-  readonly property int xpToday: service ? service.xpToday : 0
-  readonly property int goalXp: service ? service.goalXp : 50
-
-  property int currentHour: new Date().getHours()
-
-  Timer {
-    id: hourTick
-    interval: 60 * 1000
-    running: true
-    repeat: true
-    onTriggered: {
-      var h = new Date().getHours()
-      if (root.currentHour !== h) root.currentHour = h
-    }
-  }
+  readonly property bool practicing: service ? service.practicing === true : false
+  // See Coach.decide: loading, setup, unknown, quiet, nudge, remind, lastCall, rest or done.
+  readonly property string phase: service && service.phase ? service.phase : "loading"
+  readonly property string language: service && service.language ? service.language : "en"
 
   Connections {
     target: root.service
     function onRequestPanelToggle() { root.togglePanel() }
     function onRequestPanelOpen() { root.open() }
+    function onRequestPanelClose() { root.close() }
+    function onLessonCompleted() { if (!root.reducedMotion) celebration.restart() }
   }
 
   function injectPanel() {
@@ -52,10 +42,13 @@ BarWidget {
     if ("settings" in target) target.settings = root.settings
     if ("anchorItem" in target) target.anchorItem = button
     if ("hostWidget" in target) target.hostWidget = root
-    if ("userData" in target) target.userData = root.userData
     if ("service" in target) target.service = root.service
-    if (root.service && "widgetSettings" in root.service)
-      root.service.widgetSettings = root.settings
+  }
+
+  // Only when they change: at any other time the service may hold newer
+  // settings that the shell has not handed back yet.
+  function pushSettings() {
+    if (root.service && "widgetSettings" in root.service) root.service.widgetSettings = root.settings
   }
 
   function refresh() {
@@ -82,9 +75,8 @@ BarWidget {
   implicitHeight: button.implicitHeight
 
   onBarChanged: injectPanel()
-  onSettingsChanged: injectPanel()
-  onServiceChanged: injectPanel()
-  onUserDataChanged: injectPanel()
+  onSettingsChanged: { injectPanel(); pushSettings() }
+  onServiceChanged: { injectPanel(); pushSettings() }
 
   Loader {
     id: panelLoader
@@ -107,13 +99,10 @@ BarWidget {
     fixedWidth: root.vertical ? -1 : Math.round(barRow.implicitWidth + Style.spaceReal(8.5) * 2)
     fixedHeight: root.vertical ? Style.bar.iconSlot : -1
     tooltipText: {
-      var base = Model.tooltipText(root.userData, root.stale)
-      if (root.service && root.userData && root.userData.valid) {
-        base += " · " + root.xpToday + " / " + root.goalXp + " XP today"
-        if (root.service.goalMet) base += " — goal met"
-      }
-      base += " · Right click launches Duolingo, overlay via omarchy-shell user.duolingo overlay"
-      return base
+      var parts = [Strings.t(root.language, "phase." + (root.practicing ? "practicing" : root.phase))]
+      if (root.hasData) parts.unshift(Strings.tn(root.language, "days", root.userData.streak))
+      if (root.phase !== "done" && root.phase !== "setup") parts.push(Strings.t(root.language, "bar.hint"))
+      return parts.join(" · ")
     }
 
     onPressed: function(mouseButton) {
@@ -132,79 +121,64 @@ BarWidget {
       anchors.centerIn: parent
       spacing: Style.space(6)
 
-      // Duo icon (pulses while fetching).
       Item {
+        id: duo
         width: Style.space(16)
         height: Style.space(16)
-        implicitWidth: Style.space(16)
-        implicitHeight: Style.space(16)
         anchors.verticalCenter: parent.verticalCenter
+        transform: Translate { id: duoHop }
 
         Image {
           source: Qt.resolvedUrl("assets/duo.png")
           anchors.fill: parent
           fillMode: Image.PreserveAspectFit
           smooth: true
-          opacity: root.fetching ? 0.45 : 1.0
-          Behavior on opacity { NumberAnimation { duration: 220 } }
+          opacity: root.fetching ? 0.45 : root.phase === "rest" ? 0.6 : 1.0
+          Behavior on opacity { enabled: !root.reducedMotion; NumberAnimation { duration: 220 } }
+        }
+
+        // Duolingo is being asked every minute: a practice session is on.
+        Rectangle {
+          visible: root.practicing
+          width: Style.space(6)
+          height: width
+          radius: width / 2
+          anchors.right: parent.right
+          anchors.bottom: parent.bottom
+          color: root.accentColor
+          border.width: 1
+          border.color: root.barTextColor
         }
       }
 
-      // Streak number on a state pill: the pill's color carries the daily
-      // goal state at a glance (gray no-data, green fills with progress,
-      // solid green when met, pulsing red when the day is almost over and
-      // the streak is still pending).
-      //
-      // Pill states:
-      //   unknown     gray  (0.22) — no data, not configured, or offline
-      //   atRisk      urgent red, pulsing — goal unmet and < 3h to midnight
-      //   goalMet     green solid (1.0) with soft glow
-      //   inProgress  green tinted by progress fraction (0.14..0.55)
-      readonly property bool hasData: root.userData && root.userData.valid
-      readonly property bool streakDone: hasData && root.userData.streakExtendedToday === true
-      // Offline with no lesson seen today: the real state is unknown.
-      readonly property bool unknown: !hasData || (root.stale && !streakDone)
-      readonly property int hoursToMidnight: 24 - root.currentHour
-      readonly property bool atRisk: !unknown && !streakDone && barRow.hoursToMidnight < 3
-      readonly property real goalFrac: hasData && root.goalXp > 0
-                                       ? Math.max(0, Math.min(1, root.xpToday / root.goalXp)) : 0
-      // Urgency ramps up as midnight approaches during the final 6 hours.
-      readonly property real urgency: !unknown && !streakDone
-                                      ? Math.max(0, Math.min(1, (6 - barRow.hoursToMidnight) / 6)) : 0
-
+      // The pill's color tells the phase of the day at a glance.
       Rectangle {
         id: pill
         anchors.verticalCenter: parent.verticalCenter
         implicitWidth: streakLabel.implicitWidth + Style.space(12)
         implicitHeight: streakLabel.implicitHeight + Style.space(5)
         radius: height / 2
+
+        function tone(color, alpha) { return Qt.rgba(color.r, color.g, color.b, alpha) }
+
+        readonly property bool solid: root.phase === "done" || root.phase === "lastCall"
+        readonly property color fill: {
+          switch (root.phase) {
+          case "done": return tone(root.accentColor, 0.9)
+          case "lastCall": return tone(root.urgent, 0.9)
+          case "remind": return tone(root.urgent, 0.45)
+          case "nudge": return tone(root.urgent, 0.2)
+          case "quiet": return tone(root.accentColor, 0.3)
+          default: return Qt.rgba(0.5, 0.5, 0.5, 0.22)
+          }
+        }
+
+        color: fill
         border.width: 1
         border.color: {
-          if (barRow.unknown) return Qt.rgba(0.5, 0.5, 0.5, 0.30)
-          if (barRow.streakDone) return "transparent"
-          if (barRow.atRisk) return "transparent"
-          return Qt.rgba(pillGreen.r, pillGreen.g, pillGreen.b, 0.35)
-        }
-
-        readonly property color pillGreen: root.accentColor
-        readonly property color pillUrgent: root.urgent
-
-        color: {
-          if (barRow.unknown) return Qt.rgba(0.5, 0.5, 0.5, 0.22)
-          if (barRow.streakDone) return Qt.rgba(pillGreen.r, pillGreen.g, pillGreen.b, 0.9)
-          if (barRow.atRisk) return Qt.rgba(pillUrgent.r, pillUrgent.g, pillUrgent.b, 0.9)
-          // Blend from transparent toward green as XP accumulates.
-          var a = 0.30 + 0.40 * barRow.goalFrac
-          var c = Qt.rgba(pillGreen.r, pillGreen.g, pillGreen.b, a)
-          // Warn earlier than at-risk: tint red as the day runs out.
-          return barRow.urgency > 0 ? Qt.tint(c, Qt.rgba(pillUrgent.r, pillUrgent.g, pillUrgent.b, 0.45 * barRow.urgency)) : c
-        }
-
-        SequentialAnimation on opacity {
-          running: barRow.atRisk && !root.reducedMotion
-          loops: Animation.Infinite
-          NumberAnimation { from: 1.0; to: 0.55; duration: 900; easing.type: Easing.InOutSine }
-          NumberAnimation { from: 0.55; to: 1.0; duration: 900; easing.type: Easing.InOutSine }
+          if (solid) return "transparent"
+          if (root.phase === "nudge" || root.phase === "remind") return tone(root.urgent, 0.7)
+          return root.phase === "quiet" ? tone(root.accentColor, 0.35) : Qt.rgba(0.5, 0.5, 0.5, 0.3)
         }
 
         Behavior on color {
@@ -212,31 +186,50 @@ BarWidget {
           ColorAnimation { duration: 320 }
         }
 
-        Rectangle {
-          anchors.fill: parent
-          radius: parent.radius
-          visible: barRow.streakDone && !root.reducedMotion
-          color: "transparent"
-          border.width: 1
-          border.color: Qt.rgba(pill.pillGreen.r, pill.pillGreen.g, pill.pillGreen.b, 0.55)
-        }
-
         Text {
           id: streakLabel
           anchors.centerIn: parent
+          textFormat: Text.PlainText
           text: {
-            if (!barRow.hasData) return "Duo"
-            if (root.showXp) return Model.formatNumber(root.userData.totalXp) + " XP"
-            return String(root.userData.streak)
+            if (!root.hasData) return "Duo"
+            return root.showXp ? Model.formatNumber(root.userData.totalXp) + " XP" : String(root.userData.streak)
           }
-          color: {
-            if (barRow.streakDone || barRow.atRisk) return "#ffffff"
-            return root.barTextColor
-          }
+          color: pill.solid ? Model.readableOn(pill.fill) : root.barTextColor
           font.family: root.bar ? root.bar.fontFamily : Style.font.family
           font.pixelSize: Style.font.body
           font.bold: true
         }
+      }
+    }
+
+    // Duo hops now and then, more often as the day runs out. Short and rare
+    // instead of a loop, which would keep the screen redrawing all evening.
+    Timer {
+      interval: (root.phase === "lastCall" ? 1 : root.phase === "remind" ? 3 : 10) * 60 * 1000
+      running: !root.reducedMotion && !root.practicing && ["nudge", "remind", "lastCall"].indexOf(root.phase) >= 0
+      repeat: true
+      triggeredOnStart: true
+      onTriggered: hop.restart()
+    }
+
+    SequentialAnimation {
+      id: hop
+      loops: 2
+      NumberAnimation { target: duoHop; property: "y"; to: -3; duration: 130; easing.type: Easing.OutQuad }
+      NumberAnimation { target: duoHop; property: "y"; to: 0; duration: 170; easing.type: Easing.InQuad }
+    }
+
+    ParallelAnimation {
+      id: celebration
+      SequentialAnimation {
+        loops: 4
+        NumberAnimation { target: duoHop; property: "y"; to: -5; duration: 140; easing.type: Easing.OutQuad }
+        NumberAnimation { target: duoHop; property: "y"; to: 0; duration: 180; easing.type: Easing.OutBounce }
+      }
+      RotationAnimation { target: duo; from: 0; to: 360; duration: 700; easing.type: Easing.InOutCubic }
+      SequentialAnimation {
+        NumberAnimation { target: pill; property: "scale"; to: 1.18; duration: 160; easing.type: Easing.OutQuad }
+        NumberAnimation { target: pill; property: "scale"; to: 1; duration: 500; easing.type: Easing.OutBounce }
       }
     }
   }

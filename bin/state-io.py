@@ -15,9 +15,9 @@ Usage:
   state-io.py write  < rev-file  (payload on stdin, rev passed via fd 0? no —)
   state-io.py write REVFILE < payload
 """
-import json
 import os
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from duoio import (  # noqa: E402
@@ -25,6 +25,7 @@ from duoio import (  # noqa: E402
     RevConflict,
     atomic_write_dirfd,
     open_regular_nofollow,
+    parse_json,
     read_bounded,
 )
 
@@ -57,6 +58,30 @@ def do_read(state_dir, state_name):
     sys.exit(0)
 
 
+def refuse_constant(name):
+    raise ValueError(name)  # Python reads NaN and Infinity; the plugin cannot
+
+
+def set_aside_damaged(dirfd, name):
+    """Move a state file nobody can read out of the way, keeping its content.
+
+    Its revision may still look newer than ours, which would refuse every save
+    from then on.
+    """
+    try:
+        fd = open_regular_nofollow(name, dir_fd=dirfd)
+    except (DuoIOError, OSError):
+        return  # missing, or not a plain file: the write itself decides
+    try:
+        readable = isinstance(parse_json(read_bounded(fd, MAX_STATE_BYTES), parse_constant=refuse_constant), dict)
+    except (DuoIOError, ValueError):
+        readable = False
+    finally:
+        os.close(fd)
+    if not readable:
+        os.rename(name, "history.damaged-%d.json" % time.time(), src_dir_fd=dirfd, dst_dir_fd=dirfd)
+
+
 def do_write(state_dir, state_name, rev, payload):
     if len(payload) > MAX_STATE_BYTES:
         sys.exit(2)
@@ -69,6 +94,7 @@ def do_write(state_dir, state_name, rev, payload):
         except OSError:
             sys.exit(1)
     try:
+        set_aside_damaged(dirfd, state_name)
         atomic_write_dirfd(dirfd, payload.decode("utf-8"), max_bytes=MAX_STATE_BYTES,
                            expect_rev_less_than=rev, name=state_name)
     except RevConflict:

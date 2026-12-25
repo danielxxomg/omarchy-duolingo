@@ -21,7 +21,7 @@ Before contributing, ensure your development environment has the following tools
 
 - **Python**: version 3.10 or higher (`python3 --version`)
 - **Node.js**: version 20 or higher (`node --version`)
-- **Quickshell / Omarchy**: for running and previewing the desktop UI components (`BarWidget.qml`, `Panel.qml`, `Overlay.qml`)
+- **Quickshell / Omarchy**: for running and previewing the desktop UI components (`BarWidget.qml`, `Panel.qml`)
 - **Git**: for version control and patch submissions
 
 Optional:
@@ -109,6 +109,6 @@ This project enforces [Conventional Commits](https://www.conventionalcommits.org
   - Network responses must be bounded in byte size and timeout-governed.
 - **Separation of Concerns**:
   - Keep business logic, mathematical calculations, and parsing inside `Model.js` or `bin/fetch-duo.py`.
-  - QML components (`Panel.qml`, `BarWidget.qml`, `Overlay.qml`) should focus strictly on UI presentation, user interactions, and reactive bindings.
+  - QML components (`Panel.qml`, `BarWidget.qml`) should focus strictly on UI presentation, user interactions, and reactive bindings.
 - **Completeness**:
   - Any new helper output or model function must include corresponding unit tests in `tests/test_fetch_duo.py` and `tests/model-commands.test.mjs`.

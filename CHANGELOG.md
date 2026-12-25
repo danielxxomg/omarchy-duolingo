@@ -5,6 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] - 2026-12-24
+
+The widget becomes a habit coach: it helps you do today's lesson instead of only counting it.
+
+After `omarchy plugin update user.duolingo`, run `omarchy restart shell`: the shell keeps running the previous version until it restarts.
+
+### Added
+
+- **Reminders with buttons**: Practice, In 30 min and Not today. One reminder, then one last call at 22:00, or later when your hour is late. Do Not Disturb is respected, and a shell restart no longer repeats them.
+- **Your usual hour**: after seven days of practice, reminders move to the hour you usually study. It is learned and kept on your computer; an hour you chose stays.
+- **Practice sessions**: opening Duolingo from the widget watches for your lesson and celebrates it, with something extra on milestones.
+- **The day at a glance**: the pill and its tooltip show whether it is early, almost time, time, last call, a day off or done.
+- **English and Spanish**, following the language of Omarchy.
+- **Terminal commands**: `later`, `skip` and `resume`. `help` and `history` now print their content.
+
+### Changed
+
+- The panel puts today's lesson first, lets a new user connect right there, and uses theme colors, so light themes are readable. The week shows days with a lesson; XP is secondary.
+- Reminders no longer talk about keeping a streak of zero days.
+- Midnight (0) is a valid reminder hour.
+- History names its account, so switching accounts does not change today's numbers.
+- A damaged history file is set aside as `history.damaged-*.json` instead of blocking every later save. A very large one drops the oldest course details, never a day.
+
+### Removed
+
+- The overlay window. Its commands stay in the terminal, and a shortcut made for it opens the panel.
+- Moving through courses with `j` and `k`, which did not change what was opened.
+
 ## [1.5.3] - 2026-12-24
 
 ### Fixed

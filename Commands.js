@@ -1,7 +1,5 @@
-// Command grammar for the Duolingo overlay and `omarchy-shell user.duolingo run "..."`.
-// Pure functions: parse text into an action, rank suggestions for a partial line,
-// and describe what a line would do before it runs. Mirrors the contract from
-// ryanyogan.hydrate's Commands.js so Overlay and Service can stay thin.
+// Command grammar for `omarchy-shell user.duolingo run "..."`.
+// Pure functions: parse text into an action and run it on the service.
 .pragma library
 .import "Model.js" as Model
 
@@ -66,7 +64,6 @@ var VERBS = [
       var w = String(a.word || a.rest || "").trim()
       if (!USERNAME_RE.test(w)) return "Username must match ^[A-Za-z0-9_.-]{2,25}$"
       if (s && typeof s.setUsername === "function") s.setUsername(w)
-      else if (s && typeof s.persistUsername === "function") s.persistUsername(w)
       return "Username set to @" + w
     },
     valid: function(a) { var w = String(a.word || a.rest || "").trim(); return USERNAME_RE.test(w) }
@@ -128,16 +125,40 @@ var VERBS = [
     }
   },
 
-  { name: "history", aliases: ["h", "log"], hint: "Show recent history", ui: "history",
-    preview: function() { return "Show history" }
+  { name: "history", aliases: ["h", "log"], hint: "Show the last seven days",
+    preview: function() { return "Show history" },
+    run: function(s) {
+      if (!contextOf(s).hasData) return "No Duolingo data yet"
+      return s.weekHistory.map(function(day) {
+        return day.dayKey + "  " + (day.hasData ? day.xpEarned + " XP  streak " + day.streakAtDay : "no data")
+      }).join("\n")
+    }
   },
 
-  { name: "help", aliases: ["?"], hint: "Every command", ui: "help",
-    preview: function() { return "Show every command" }
+  { name: "help", aliases: ["?"], hint: "Every command",
+    preview: function() { return "Show every command" },
+    run: function() {
+      return helpRows().map(function(row) { return (row.name + "                 ").slice(0, 17) + " " + row.hint }).join("\n")
+    }
   },
 
-  { name: "quit", aliases: ["q", "close", "exit"], hint: "Close the overlay", ui: "close",
+  { name: "quit", aliases: ["q", "close", "exit"], hint: "Close the panel", ui: "close",
     preview: function() { return "Close" }
+  },
+
+  { name: "later", exact: true, aliases: ["snooze"], hint: "Remind me in 30 minutes",
+    preview: function() { return "Remind me in 30 minutes" },
+    run: function(s, a) { return s.remindLater(a.rest) }
+  },
+
+  { name: "skip", exact: true, aliases: ["not-today"], hint: "No more reminders today",
+    preview: function() { return "No more reminders today" },
+    run: function(s, a) { return s.skipToday(a.rest) }
+  },
+
+  { name: "resume", exact: true, aliases: ["remind"], hint: "Turn today's reminders back on",
+    preview: function() { return "Turn today's reminders back on" },
+    run: function(s) { return s.resumeToday() }
   }
 ]
 
@@ -159,6 +180,8 @@ function score(query, candidate) {
 }
 
 function verbScore(query, verb) {
+  // Silencing reminders by accident is worse than typing the whole word.
+  if (verb.exact && [verb.name].concat(verb.aliases).indexOf(String(query).toLowerCase()) < 0) return 0
   var best = score(query, verb.name)
   for (var i = 0; i < verb.aliases.length; i++) {
     var s = score(query, verb.aliases[i])
@@ -195,42 +218,6 @@ function args(verb, rest, ctx) {
     a.wordLower = a.word.toLowerCase()
   }
   return a
-}
-
-function suggest(text, ctx, limit) {
-  var p = split(text)
-  var out = []
-  if (!p.verb) {
-    var starters = ["practice", "refresh", "today", "goal", "history", "help"]
-    for (var i = 0; i < starters.length && i < (limit || 6); i++) out.push(row(verbNamed(starters[i]), "", ctx))
-    return out
-  }
-  // Bare number -> goal
-  var bare = String(text || "").trim()
-  if (isBareNumber(bare)) {
-    var n = parseGoalNumber(bare)
-    if (n) return [row(verbNamed("goal"), bare, ctx, 200)]
-    // out-of-range bare number still suggests goal with hint
-    return [row(verbNamed("goal"), bare, ctx, 200)]
-  }
-  // Also handle "goal 50" style but typed as bare number with prefix already captured as verb? No.
-  // Regular verb ranking
-  for (var v = 0; v < VERBS.length; v++) {
-    var s = verbScore(p.verb, VERBS[v])
-    if (s > 0) out.push(row(VERBS[v], p.rest, ctx, s))
-  }
-  out.sort(function(x, y) { return y.score - x.score })
-  return out.slice(0, limit || 6)
-}
-
-function row(verb, rest, ctx, s) {
-  var a = args(verb, rest, ctx)
-  return {
-    verb: verb.name, name: verb.name, hint: verb.hint, arg: verb.arg || "",
-    completion: verb.name + (rest ? " " + rest : (verb.arg ? " " : "")),
-    preview: verb.preview(ctx, a), score: s === undefined ? 0 : s,
-    ui: verb.ui || ""
-  }
 }
 
 function parse(text, ctx) {
