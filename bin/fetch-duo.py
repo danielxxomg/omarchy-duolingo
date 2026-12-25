@@ -41,8 +41,10 @@ MAX_COURSES = 50
 MAX_STR = 120
 MAX_STR_LONG = 80
 MAX_AVATAR_STR = 1024
+AVATAR_SIZES = ("/small", "/medium", "/large", "/xlarge", "/xxlarge")
 
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{2,25}$")
+ISO_DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 # Same emoji table as Model.js FLAG_MAP, kept in sync for helper-side flags.
 FLAG_MAP = {
@@ -57,7 +59,11 @@ FLAG_MAP = {
 
 
 def fetch(username, deadline=None):
-    """Return (stdout_text, exit_code). Normalized JSON only."""
+    """Return (stdout_text, exit_code). Normalized JSON only.
+
+    "fromCache" tells the reader whether the document is what Duolingo says now
+    or the last answer saved on this machine.
+    """
     if deadline is None:
         deadline = time.monotonic() + HTTP_TIMEOUT + 1.0
     if username:
@@ -67,30 +73,50 @@ def fetch(username, deadline=None):
         try:
             body = _http_fetch(username, deadline)
         except UpstreamError as exc:
-            return json.dumps({"valid": False, "error": str(exc)}), 1
+            return _failure(username, str(exc))
         if body is not None:
             try:
                 data = normalize(body)
             except UserNotFoundError as exc:
-                return json.dumps({"valid": False, "error": str(exc)}), 1
+                return _failure(username, str(exc))
             if data is not None:
                 _cache_write(json.dumps(data))
                 return json.dumps(data), 0
             # Unparseable/oversized response from upstream: hard error.
-            return json.dumps({"valid": False,
-                               "error": "Invalid Duolingo response"}), 1
-        # Transport failure: fall back to cache if present.
+            return _failure(username, "Invalid Duolingo response")
+        # Transport failure: the last saved answer for this same account.
         cached = _cache_read()
-        if cached is not None:
-            return json.dumps(cached), 0
-        return json.dumps({"valid": False,
-                           "error": "Network error fetching Duolingo data"}), 1
-    # No username: serve cache if present.
+        if cached is not None and cached["username"].lower() == username.lower():
+            return _emit_cached(cached)
+        return _failure(username, "Network error fetching Duolingo data")
+    return _needs_username(_cache_read())
+
+
+def fetch_undetected(deadline=None):
+    """Answer when the user opted into detection but it found no account.
+
+    Detection can miss an account it found before, so keep asking about that one.
+    """
     cached = _cache_read()
-    if cached is not None:
-        return json.dumps(cached), 0
+    return fetch(cached["username"] if cached else "", deadline)
+
+
+def _failure(username, error):
+    # Names the account, so the reader never keeps showing a different one.
+    return json.dumps({"valid": False, "error": error, "username": username}), 1
+
+
+def _emit_cached(cached):
+    return json.dumps(dict(cached, fromCache=True)), 0
+
+
+def _needs_username(cached):
+    # The last account is only a suggestion: its numbers are never shown as
+    # current, because nothing would refresh them.
     return json.dumps({"valid": False,
-                       "error": "No username provided or detected"}), 1
+                       "error": "Set your Duolingo username to start tracking",
+                       "needsUsername": True,
+                       "lastUsername": cached["username"] if cached else ""}), 1
 
 
 def _http_fetch(username, deadline):
@@ -138,6 +164,10 @@ def _clean_str(value, limit):
     return value if 0 < len(value) <= limit else ""
 
 
+def _clean_iso_date(value):
+    return value if isinstance(value, str) and ISO_DATE_RE.fullmatch(value) else ""
+
+
 def _truncated_str(value, limit):
     """Trim to limit; over-long values are cut, not discarded."""
     if not isinstance(value, str):
@@ -178,22 +208,24 @@ def normalize(body):
         avatar = "https:" + avatar
     if avatar and not avatar.startswith("https://"):
         avatar = ""  # only https accepted
+    if avatar and not avatar.endswith(AVATAR_SIZES):
+        avatar += "/xlarge"  # Duolingo answers 400 to a picture without a size
     streak = user.get("streak", 0)
     if not isinstance(streak, int) or isinstance(streak, bool) or not 0 <= streak <= 100000:
         return None
     total_xp = user.get("totalXp", 0)
     if not isinstance(total_xp, int) or isinstance(total_xp, bool) or not 0 <= total_xp <= 100_000_000:
         return None
-    extended = user.get("streak_extended_today") is True
-    # Public streak metadata: start date of the current streak (ISO date only).
+    # The endpoint has no "done today" flag. The current streak's end date is the
+    # last day with a lesson, so the reader compares it with its own local date.
     streak_start = ""
+    streak_end = ""
     streak_data = user.get("streakData")
     if isinstance(streak_data, dict):
         current = streak_data.get("currentStreak")
         if isinstance(current, dict):
-            raw_start = current.get("startDate")
-            if isinstance(raw_start, str) and re.match(r"^\d{4}-\d{2}-\d{2}$", raw_start):
-                streak_start = raw_start
+            streak_start = _clean_iso_date(current.get("startDate"))
+            streak_end = _clean_iso_date(current.get("endDate"))
 
     has_plus = bool(user.get("hasPlus", False))
 
@@ -246,12 +278,13 @@ def normalize(body):
         c["fraction"] = c["xp"] / max_course_xp
     return {
         "valid": True,
+        "fromCache": False,
         "username": username,
         "fullname": fullname,
         "avatar": avatar,
         "streak": streak,
-        "streakExtendedToday": extended,
         "streakStart": streak_start,
+        "streakEndDate": streak_end,
         "hasPlus": has_plus,
         "creationDate": creation_date,
         "longestStreak": longest_streak,
@@ -305,7 +338,10 @@ def _cache_read():
         data = json.loads(raw.decode("utf-8"))
     except (ValueError, UnicodeDecodeError):
         return None
-    if not isinstance(data, dict):
+    # Files written before 1.5.0 hold the raw upstream answer; ignore them.
+    if not isinstance(data, dict) or data.get("valid") is not True:
+        return None
+    if not isinstance(data.get("username"), str) or not USERNAME_RE.match(data["username"]):
         return None
     return data
 
@@ -316,7 +352,7 @@ def main():
     for arg in sys.argv[1:]:
         if arg == "--no-detect":
             no_detect = True
-        elif not arg.startswith("-") and not username:
+        elif not username:
             username = arg.strip()
     if not username and not no_detect:
         # Optional local detection (opt-in by caller configuration).
@@ -330,7 +366,7 @@ def main():
                 username = res.stdout.strip()
         except Exception:
             username = ""
-    out, code = fetch(username)
+    out, code = fetch(username) if username or no_detect else fetch_undetected()
     sys.stdout.write(out + "\n")
     sys.exit(code)
 

@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Wayland
 import Quickshell.Hyprland
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 import "Commands.js" as Commands
@@ -24,9 +25,9 @@ Item {
   // ---------------------------------------------------------------- theming
 
   readonly property color ink: "white"
-  readonly property color background: Color.background
-  readonly property color accent: Color.accent || "#58cc02"
-  readonly property color urgent: Color.urgent
+  readonly property color background: Commons.Color.background
+  readonly property color accent: Commons.Color.accent || "#58cc02"
+  readonly property color urgent: Commons.Color.urgent
   readonly property color dim: Util.alpha(ink, 0.62)
   readonly property color faint: Util.alpha(ink, 0.42)
   readonly property color muted: Util.alpha(ink, 0.32)
@@ -78,6 +79,7 @@ Item {
   readonly property string statusLine: {
     if (!ready) return "No data yet — run refresh or set your username"
     if (streakExtendedToday) return "Streak kept alive today"
+    if (service && service.isStale) return "Offline — showing last saved data"
     return "Daily lesson pending — keep your streak going"
   }
 
@@ -878,7 +880,7 @@ Item {
                     font.letterSpacing: 1.2
                   }
                   Text {
-                    text: root.ready ? String(root.streak) + " days" + (root.streakExtendedToday ? " — done today" : " — pending") : "No data yet"
+                    text: root.ready ? String(root.streak) + " days" + (root.streakExtendedToday ? " — done today" : root.service && root.service.isStale ? " — offline" : " — pending") : "No data yet"
                     color: root.ink
                     font.family: root.fontFamily
                     font.pixelSize: Style.font.subtitle

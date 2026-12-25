@@ -29,10 +29,11 @@ fetch_mod = load("fetch_duo", os.path.join(BIN_DIR, "fetch-duo.py"))
 UPSTREAM = json.dumps({"users": [{
     "username": "emma_learn",
     "streak": 12,
-    "streak_extended_today": True,
+    "streakData": {"currentStreak": {
+        "length": 12, "startDate": "2026-08-22", "endDate": "2026-09-02"}},
     "totalXp": 5000,
     "name": "Emma Learns",
-    "picture": "//img.example/u.png",
+    "picture": "//img.example/avatar/u",
     "courses": [
         {"title": "Spanish", "learningLanguage": "es", "xp": 4000, "crowns": 20},
         {"title": "Japanese", "learningLanguage": "ja", "xp": 1000, "crowns": 5},
@@ -55,7 +56,7 @@ class TestQmlContract(unittest.TestCase):
         self.assertNotIn("name", self.doc)
 
     def test_has_avatar_https_url(self):
-        self.assertEqual(self.doc["avatar"], "https://img.example/u.png")
+        self.assertEqual(self.doc["avatar"], "https://img.example/avatar/u/xlarge")
 
     def test_course_has_flag(self):
         self.assertEqual(self.doc["courses"][0]["flag"], "\U0001F1EA\U0001F1F8")  # 🇪🇸
@@ -78,6 +79,9 @@ class TestQmlContract(unittest.TestCase):
         self.assertIn("longestStreak", self.doc)
         self.assertIsInstance(self.doc["hasPlus"], bool)
         self.assertEqual(self.doc["longestStreak"], 12)  # fallback to streak (12)
+
+    def test_last_practice_day_present(self):
+        self.assertEqual(self.doc["streakEndDate"], "2026-09-02")
 
     def test_output_bytes_are_bounded(self):
         self.assertLess(len(json.dumps(self.doc)), 4096)
@@ -120,8 +124,13 @@ class TestStreakData(unittest.TestCase):
         self.assertEqual(self.doc["streakStart"], "2026-08-22")
 
     def test_missing_streak_data_defaults_empty(self):
-        doc = fetch_mod.normalize(UPSTREAM)
-        self.assertEqual(doc["streakStart"], "")
+        raw = json.loads(UPSTREAM.decode())
+        # An account that lost its streak answers {"currentStreak": null}.
+        for streak_data in [{}, {"currentStreak": None}]:
+            raw["users"][0]["streakData"] = streak_data
+            doc = fetch_mod.normalize(json.dumps(raw).encode())
+            self.assertEqual(doc["streakStart"], "")
+            self.assertEqual(doc["streakEndDate"], "")
 
     def test_invalid_start_date_rejected(self):
         raw = json.loads(UPSTREAM.decode())

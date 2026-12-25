@@ -35,7 +35,8 @@ function loadLibraryInto(exports, name) {
   const fn = new Function("__exports", src + `
     ;Object.assign(__exports, { pad2, dayKey, FLAG_MAP, getLanguageFlag, parseUserData,
       formatMemberSince, formatNumber, barText, tooltipText, statusSummary, emptyHistory, keyToDate,
-      shiftDay, pruneHistory, normalizeHistory, xpToday, weekHistory, fraction })`);
+      shiftDay, pruneHistory, normalizeHistory, xpToday, weekHistory, fraction,
+      practicedOn, withDay, applyFetch, reminderDue, findWidgetEntry })`);
   fn(exports);
 }
 
@@ -55,13 +56,18 @@ function loadCommands() {
 
 const commands = loadCommands();
 
+const TODAY = model.dayKey(new Date());
+const YESTERDAY = model.dayKey(model.shiftDay(new Date(), -1));
+const TOMORROW = model.dayKey(model.shiftDay(new Date(), 1));
+
 const NORMALIZED = {
   valid: true,
   username: "emma_learn",
   fullname: "emma_learn",
   avatar: "",
   streak: 12,
-  streakExtendedToday: true,
+  streakEndDate: TODAY,
+  fromCache: false,
   hasPlus: true,
   creationDate: 1612345678,
   longestStreak: 45,
@@ -90,26 +96,7 @@ test("parseUserData accepts the normalized helper document", () => {
   assert.equal(r.courses[1].fraction, 0.25);
 });
 
-test("parseUserData preserves rich profile fields in normalized and legacy shapes", () => {
-  // Legacy user with streakData
-  const legacy = {
-    users: [{
-      username: "legacy_user",
-      name: "Legacy Name",
-      streak: 15,
-      hasPlus: true,
-      creationDate: 1546300800,
-      streakData: { longestStreak: { length: 30 } },
-      totalXp: 2000,
-      courses: []
-    }]
-  };
-  const rLegacy = model.parseUserData(JSON.stringify(legacy));
-  assert.equal(rLegacy.valid, true);
-  assert.equal(rLegacy.hasPlus, true);
-  assert.equal(rLegacy.creationDate, 1546300800);
-  assert.equal(rLegacy.longestStreak, 30);
-
+test("parseUserData fills in missing profile fields", () => {
   // Normalized without longestStreak falls back to streak
   const noLongest = {
     valid: true,
@@ -148,12 +135,147 @@ test("parseUserData surfaces helper error strings", () => {
   assert.equal(r.error, "Network error fetching Duolingo data");
 });
 
-test("parseUserData keeps legacy users[] shape working", () => {
-  const raw = { users: [{ username: "x", name: "Old", streak: 3, totalXp: 500, picture: "//p", courses: [{ title: "Spanish", learningLanguage: "es", xp: 400, crowns: 9 }] }] };
-  const r = model.parseUserData(JSON.stringify(raw));
+test("parseUserData rejects the raw upstream shape", () => {
+  assert.equal(model.parseUserData(JSON.stringify({ users: [{ username: "x", streak: 3 }] })).valid, false);
+});
+
+test("parseUserData reports a missing username and the last known one", () => {
+  const r = model.parseUserData(JSON.stringify({ valid: false, error: "No username", needsUsername: true, lastUsername: "emma_learn" }));
+  assert.equal(r.needsUsername, true);
+  assert.equal(r.lastUsername, "emma_learn");
+});
+
+test("parseUserData drops an unsafe last username", () => {
+  const r = model.parseUserData(JSON.stringify({ valid: false, error: "x", needsUsername: true, lastUsername: "<img src=x>" }));
+  assert.equal(r.lastUsername, "");
+});
+
+test("tooltipText does not claim a pending lesson while offline", () => {
+  const data = model.parseUserData(JSON.stringify({ ...NORMALIZED, streakEndDate: YESTERDAY }));
+  assert.match(model.tooltipText(data, false), /Daily lesson pending/);
+  assert.match(model.tooltipText(data, true), /Offline, showing last saved data/);
+  assert.doesNotMatch(model.tooltipText(data, true), /pending/);
+});
+
+// --- Today's lesson and freshness -------------------------------------------
+
+test("practicedOn follows the streak end date", () => {
+  assert.equal(model.practicedOn(TODAY, TODAY), true);
+  assert.equal(model.practicedOn(YESTERDAY, TODAY), false);
+  assert.equal(model.practicedOn("", TODAY), false);
+  assert.equal(model.practicedOn(undefined, TODAY), false);
+});
+
+test("practicedOn accepts an account whose time zone is already in tomorrow", () => {
+  assert.equal(model.practicedOn(TOMORROW, TODAY), true);
+});
+
+test("withDay reopens the lesson when the date changes", () => {
+  const done = model.parseUserData(JSON.stringify(NORMALIZED));
+  assert.equal(done.streakExtendedToday, true);
+  assert.equal(model.withDay(done, TOMORROW).streakExtendedToday, false);
+  assert.equal(done.streakExtendedToday, true, "input is not mutated");
+});
+
+test("applyFetch records live data only", () => {
+  const live = model.parseUserData(JSON.stringify(NORMALIZED));
+  const cached = model.parseUserData(JSON.stringify({ ...NORMALIZED, fromCache: true }));
+  assert.deepEqual(model.applyFetch(null, live), { userData: live, isStale: false, lastError: "", record: true });
+  const offline = model.applyFetch(null, cached);
+  assert.equal(offline.userData, cached);
+  assert.equal(offline.isStale, true);
+  assert.equal(offline.record, false);
+  assert.notEqual(offline.lastError, "");
+});
+
+test("applyFetch keeps the previous data as stale after an error", () => {
+  const live = model.parseUserData(JSON.stringify(NORMALIZED));
+  const r = model.applyFetch(live, { valid: false, error: "HTTP 500" });
+  assert.deepEqual(r, { userData: live, isStale: true, lastError: "HTTP 500", record: false });
+  assert.equal(model.applyFetch(live, { valid: false, error: "HTTP 500" }, "Emma_Learn").userData, live);
+});
+
+test("applyFetch drops the previous account when the new one fails", () => {
+  const live = model.parseUserData(JSON.stringify(NORMALIZED));
+  const failure = { valid: false, error: "User not found on Duolingo" };
+  assert.deepEqual(model.applyFetch(live, failure, "someone_else"),
+    { userData: failure, isStale: false, lastError: "User not found on Duolingo", record: false });
+});
+
+test("applyFetch drops the previous account when a newly detected one fails", () => {
+  const live = model.parseUserData(JSON.stringify(NORMALIZED));
+  const failureOf = (username) => model.parseUserData(JSON.stringify({ valid: false, error: "HTTP 500", username }));
+  assert.equal(model.applyFetch(live, failureOf("someone_else"), "").userData.valid, false);
+  assert.equal(model.applyFetch(live, failureOf("EMMA_learn"), "").userData, live);
+  assert.equal(model.applyFetch(live, failureOf(undefined), "").userData, live, "helper gave no account");
+  assert.equal(failureOf("<b>x</b>").username, "");
+});
+
+test("parseUserData skips malformed courses", () => {
+  const r = model.parseUserData(JSON.stringify({ ...NORMALIZED, courses: [null, 3, NORMALIZED.courses[1]] }));
   assert.equal(r.valid, true);
-  assert.equal(r.fullname, "Old");
-  assert.equal(r.courses[0].flag, "🇪🇸");
+  assert.deepEqual(r.courses.map((c) => c.title), ["Japanese"]);
+});
+
+test("applyFetch clears old data when no username is set", () => {
+  const live = model.parseUserData(JSON.stringify(NORMALIZED));
+  const none = { valid: false, error: "No username", needsUsername: true, lastUsername: "" };
+  const r = model.applyFetch(live, none);
+  assert.equal(r.userData, none);
+  assert.equal(r.isStale, false);
+});
+
+test("reminderDue speaks only when the lesson is really pending", () => {
+  const pending = { valid: true, streakExtendedToday: false };
+  const done = { valid: true, streakExtendedToday: true };
+  const base = { isStale: false, failed: false, hasHistory: true, practicedToday: false, answerAgeMs: 1000 };
+  assert.equal(model.reminderDue({ ...base, userData: pending }, 20, 20), "pending");
+  assert.equal(model.reminderDue({ ...base, userData: pending }, 19, 20), "");
+  assert.equal(model.reminderDue({ ...base, userData: done }, 23, 20), "");
+  assert.equal(model.reminderDue({ ...base, userData: null }, 23, 20), "", "first fetch still running");
+  assert.equal(model.reminderDue({ ...base, userData: pending, practicedToday: true }, 20, 20), "pending",
+    "live data wins over a history that may belong to another account");
+});
+
+test("reminderDue asks again before trusting an old answer", () => {
+  const base = { isStale: false, failed: false, hasHistory: true, practicedToday: false, answerAgeMs: 15 * 60 * 1000 };
+  assert.equal(model.reminderDue({ ...base, userData: { valid: true, streakExtendedToday: false } }, 20, 20), "refresh");
+  assert.equal(model.reminderDue({ ...base, userData: { valid: true, streakExtendedToday: true } }, 20, 20), "");
+  assert.equal(model.reminderDue({ ...base, userData: { valid: true, streakExtendedToday: false } }, 19, 20), "");
+});
+
+test("reminderDue retries an old failure before the offline reminder", () => {
+  const stale = { valid: true, streakExtendedToday: false };
+  const base = { isStale: true, failed: true, hasHistory: true, practicedToday: false, userData: stale };
+  assert.equal(model.reminderDue({ ...base, answerAgeMs: 15 * 60 * 1000 }, 20, 20), "refresh");
+  assert.equal(model.reminderDue({ ...base, answerAgeMs: 0 }, 20, 20), "offline", "the retry failed too");
+  assert.equal(model.reminderDue({ ...base, answerAgeMs: 15 * 60 * 1000, practicedToday: true }, 20, 20), "");
+  assert.equal(model.reminderDue({ ...base, answerAgeMs: 15 * 60 * 1000 }, 19, 20), "");
+});
+
+test("reminderDue while offline", () => {
+  const stale = { valid: true, streakExtendedToday: false };
+  const base = { isStale: true, failed: true, hasHistory: true, practicedToday: false };
+  assert.equal(model.reminderDue({ ...base, userData: stale }, 20, 20), "offline");
+  assert.equal(model.reminderDue({ ...base, userData: stale, practicedToday: true }, 20, 20), "");
+  assert.equal(model.reminderDue({ ...base, isStale: false, userData: { valid: false } }, 20, 20), "offline");
+  assert.equal(model.reminderDue({ ...base, isStale: false, hasHistory: false, userData: { valid: false } }, 20, 20), "");
+  assert.equal(model.reminderDue({ ...base, isStale: false, userData: { valid: false, needsUsername: true } }, 20, 20), "");
+});
+
+test("findWidgetEntry looks in every bar section", () => {
+  for (const section of ["left", "centerBegin", "center", "centerEnd", "right", "tray"]) {
+    const cfg = { layout: { left: [{ id: "omarchy.menu" }], [section]: [{ id: "user.duolingo", goalXp: 30 }] } };
+    assert.equal(model.findWidgetEntry(cfg).goalXp, 30, section);
+  }
+});
+
+test("findWidgetEntry still reads the older shapes", () => {
+  assert.equal(model.findWidgetEntry({ layout: { right: [{ id: "duolingo", goalXp: 1 }] } }).goalXp, 1);
+  assert.equal(model.findWidgetEntry({ entries: { "user.duolingo": { goalXp: 2 } } }).goalXp, 2);
+  assert.equal(model.findWidgetEntry({ plugins: [{ id: "user.duolingo", goalXp: 3 }] }).goalXp, 3);
+  assert.equal(model.findWidgetEntry({ layout: { right: ["omarchy.tray", null] } }), null);
+  assert.equal(model.findWidgetEntry(null), null);
 });
 
 test("parseUserData rejects empty input", () => {

@@ -3,6 +3,7 @@ import QtQuick.Controls
 import Quickshell
 import Quickshell.Io
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 
@@ -22,9 +23,9 @@ Panel {
   readonly property string effectiveError: service ? service.lastError : ""
   readonly property bool effectiveStale: service ? service.isStale === true : false
 
-  readonly property color foreground: bar ? bar.foreground : Color.foreground
-  readonly property color urgent: bar ? bar.urgent : Color.urgent
-  readonly property color accentColor: Color.accent || "#58cc02"
+  readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
+  readonly property color urgent: bar ? bar.urgent : Commons.Color.urgent
+  readonly property color accentColor: Commons.Color.accent || "#58cc02"
   readonly property color dim: Qt.darker(foreground, 1.45)
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
   readonly property string pluginDir: decodeURIComponent(Qt.resolvedUrl(".").toString().replace(/^file:\/\//, "").replace(/\/$/, ""))
@@ -40,6 +41,7 @@ Panel {
   readonly property real goalFraction: Model.fraction(xpToday, goalXp)
   readonly property var weekData: service ? service.weekHistory : Model.weekHistory(null)
   readonly property bool hasHistory: service && service.history && service.history.days && Object.keys(service.history.days).length > 0
+  readonly property string lastUsername: effectiveData && effectiveData.needsUsername ? effectiveData.lastUsername : ""
   readonly property bool hasConfiguredUsername: {
     var su = service ? String(service.configuredUsername || "").trim() : ""
     if (su !== "") return true
@@ -328,6 +330,7 @@ Panel {
 
             Text {
               id: statusText
+              textFormat: Text.PlainText
               width: parent.width
               text: {
                 var data = root.effectiveData
@@ -374,6 +377,7 @@ Panel {
                 color: chipMouse.containsMouse ? Qt.darker(root.accentColor, 1.1) : Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.16)
                 Text {
                   id: chipLabel
+                  textFormat: Text.PlainText
                   anchors.centerIn: parent
                   text: chip.label
                   color: root.accentColor
@@ -388,6 +392,12 @@ Panel {
                   cursorShape: Qt.PointingHandCursor
                   onClicked: chip.activated()
                 }
+              }
+
+              ActionChip {
+                visible: root.lastUsername !== "" && !root.hasConfiguredUsername
+                label: "Reconnect @" + root.lastUsername
+                onActivated: root.persistSettings({ username: root.lastUsername })
               }
 
               ActionChip {
@@ -629,7 +639,7 @@ Panel {
               width: parent.width
               implicitHeight: Style.space(34)
               radius: Math.min(Style.cornerRadius, 6)
-              color: index === root.selectedCourseIndex ? Style.hoverFillFor(root.foreground, Color.accent) : Qt.rgba(1, 1, 1, 0.04)
+              color: index === root.selectedCourseIndex ? Style.hoverFillFor(root.foreground, Commons.Color.accent) : Qt.rgba(1, 1, 1, 0.04)
 
               Row {
                 anchors.fill: parent

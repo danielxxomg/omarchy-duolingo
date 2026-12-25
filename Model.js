@@ -47,110 +47,140 @@ function getLanguageFlag(code) {
   return FLAG_MAP[clean] || FLAG_MAP[clean.replace(/_/g, "-").split("-")[0]] || "🌐"
 }
 
+var USERNAME_RE = /^[A-Za-z0-9_.-]{2,25}$/
+var ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+
+// Reads the normalized document from bin/fetch-duo.py, the only parser of
+// Duolingo's own answer.
 function parseUserData(rawText) {
-  if (!rawText || typeof rawText !== "string") {
-    return { valid: false, error: "Empty response from Duolingo" }
-  }
-
+  if (!rawText || typeof rawText !== "string") return invalidUserData("Empty response from Duolingo")
+  var parsed
   try {
-    var parsed = JSON.parse(rawText)
-
-    // Normalized helper output (fetch-duo.py v1.5.0+): already validated and
-    // projected upstream-side; pass through with course-shape guarantees.
-    if (parsed && parsed.valid === true && Array.isArray(parsed.courses)) {
-      var courses = []
-      for (var k = 0; k < parsed.courses.length; k++) {
-        var c = parsed.courses[k]
-        courses.push({
-          title: c.title || "Language",
-          learningLanguage: c.learningLanguage || "",
-          flag: c.flag || getLanguageFlag(c.learningLanguage),
-          xp: parseInt(c.xp, 10) || 0,
-          crowns: parseInt(c.crowns, 10) || 0,
-          fraction: typeof c.fraction === "number" ? Math.max(0, Math.min(1, c.fraction)) : 0
-        })
-      }
-      var longestStreakVal1 = (typeof parsed.longestStreak === "number" && !isNaN(parsed.longestStreak))
-        ? Math.max(0, parseInt(parsed.longestStreak, 10) || 0)
-        : (parseInt(parsed.streak, 10) || 0)
-      return {
-        valid: true,
-        username: parsed.username || "",
-        fullname: parsed.fullname || parsed.username || "Duolingo Learner",
-        streak: parseInt(parsed.streak, 10) || 0,
-        streakExtendedToday: parsed.streakExtendedToday === true,
-        streakStart: typeof parsed.streakStart === "string" ? parsed.streakStart : "",
-        hasPlus: parsed.hasPlus === true,
-        creationDate: (typeof parsed.creationDate === "number" && !isNaN(parsed.creationDate)) ? parsed.creationDate : null,
-        longestStreak: longestStreakVal1,
-        totalXp: parseInt(parsed.totalXp, 10) || 0,
-        avatar: parsed.avatar || "",
-        courses: courses,
-        topCourse: courses.length > 0 ? courses[0] : { title: "Language", xp: 0, flag: "🌐" },
-        coursesCount: courses.length,
-        lastUpdated: parsed.lastUpdated || new Date().toISOString()
-      }
-    }
-
-    if (!parsed || !parsed.users || parsed.users.length === 0) {
-      if (parsed && parsed.valid === false && parsed.error) {
-        return { valid: false, error: String(parsed.error) }
-      }
-      return { valid: false, error: "User not found on Duolingo" }
-    }
-
-    var user = parsed.users[0]
-    var rawCourses = Array.isArray(user.courses) ? user.courses : []
-    
-    // Sort courses by XP descending
-    var courses = []
-    var maxCourseXp = 1
-    for (var i = 0; i < rawCourses.length; i++) {
-      var c = rawCourses[i]
-      var xpVal = parseInt(c.xp, 10) || 0
-      if (xpVal > maxCourseXp) maxCourseXp = xpVal
-      courses.push({
-        title: c.title || "Language",
-        learningLanguage: c.learningLanguage || "",
-        flag: getLanguageFlag(c.learningLanguage),
-        xp: xpVal,
-        crowns: parseInt(c.crowns, 10) || 0
-      })
-    }
-    courses.sort(function(a, b) { return b.xp - a.xp })
-
-    // Calculate fraction for each course
-    for (var j = 0; j < courses.length; j++) {
-      courses[j].fraction = maxCourseXp > 0 ? (courses[j].xp / maxCourseXp) : 0
-    }
-
-    var topCourse = courses.length > 0 ? courses[0] : { title: "Language", xp: 0, flag: "🌐" }
-
-    var longestStreakVal2 = parseInt(user.streak, 10) || 0
-    if (user.streakData && user.streakData.longestStreak && typeof user.streakData.longestStreak.length === "number") {
-      longestStreakVal2 = parseInt(user.streakData.longestStreak.length, 10) || longestStreakVal2
-    }
-
-    return {
-      valid: true,
-      username: user.username || "",
-      fullname: user.name || user.fullname || user.username || "Duolingo Learner",
-      streak: parseInt(user.streak, 10) || 0,
-      streakExtendedToday: Boolean(user.streak_extended_today),
-      streakStart: (user.streakData && user.streakData.currentStreak && typeof user.streakData.currentStreak.startDate === "string") ? user.streakData.currentStreak.startDate : "",
-      hasPlus: Boolean(user.hasPlus),
-      creationDate: (typeof user.creationDate === "number" && !isNaN(user.creationDate)) ? user.creationDate : null,
-      longestStreak: longestStreakVal2,
-      totalXp: parseInt(user.totalXp, 10) || 0,
-      avatar: user.picture ? (user.picture.startsWith("//") ? "https:" + user.picture : user.picture) : "",
-      courses: courses,
-      topCourse: topCourse,
-      coursesCount: courses.length,
-      lastUpdated: new Date().toISOString()
-    }
+    parsed = JSON.parse(rawText)
   } catch (err) {
-    return { valid: false, error: "JSON parse failed: " + err.message }
+    return invalidUserData("JSON parse failed: " + err.message)
   }
+  if (!parsed || parsed.valid !== true || !Array.isArray(parsed.courses)) {
+    var failure = invalidUserData(parsed && parsed.error ? String(parsed.error) : "User not found on Duolingo")
+    failure.needsUsername = !!parsed && parsed.needsUsername === true
+    failure.lastUsername = cleanUsername(parsed && parsed.lastUsername)
+    failure.username = cleanUsername(parsed && parsed.username)
+    return failure
+  }
+
+  var courses = parsed.courses.filter(isObject).map(parseCourse)
+  var streak = parseInt(parsed.streak, 10) || 0
+  var data = {
+    valid: true,
+    fromCache: parsed.fromCache === true,
+    username: parsed.username || "",
+    fullname: parsed.fullname || parsed.username || "Duolingo Learner",
+    streak: streak,
+    streakStart: typeof parsed.streakStart === "string" ? parsed.streakStart : "",
+    streakEndDate: ISO_DATE_RE.test(String(parsed.streakEndDate || "")) ? parsed.streakEndDate : "",
+    hasPlus: parsed.hasPlus === true,
+    creationDate: isNumber(parsed.creationDate) ? parsed.creationDate : null,
+    longestStreak: isNumber(parsed.longestStreak) ? Math.max(0, Math.floor(parsed.longestStreak)) : streak,
+    totalXp: parseInt(parsed.totalXp, 10) || 0,
+    avatar: parsed.avatar || "",
+    courses: courses,
+    topCourse: courses.length > 0 ? courses[0] : { title: "Language", xp: 0, flag: "🌐" },
+    coursesCount: courses.length,
+    lastUpdated: parsed.lastUpdated || new Date().toISOString()
+  }
+  return withDay(data, dayKey(new Date()))
+}
+
+function invalidUserData(error) {
+  return { valid: false, error: error, needsUsername: false, lastUsername: "", username: "" }
+}
+
+function cleanUsername(value) { return USERNAME_RE.test(String(value || "")) ? String(value) : "" }
+
+function isObject(value) { return !!value && typeof value === "object" }
+
+function isNumber(value) { return typeof value === "number" && !isNaN(value) }
+
+function parseCourse(course) {
+  return {
+    title: course.title || "Language",
+    learningLanguage: course.learningLanguage || "",
+    flag: course.flag || getLanguageFlag(course.learningLanguage),
+    xp: parseInt(course.xp, 10) || 0,
+    crowns: parseInt(course.crowns, 10) || 0,
+    fraction: typeof course.fraction === "number" ? Math.max(0, Math.min(1, course.fraction)) : 0
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Today's lesson and freshness
+
+// Duolingo dates the streak in the account's time zone, which can already be in
+// tomorrow for this computer, so a later date counts as done too.
+function practicedOn(streakEndDate, day) {
+  return ISO_DATE_RE.test(String(streakEndDate || "")) && streakEndDate >= day
+}
+
+// Copy of the data judged against the given day. "Done" must not outlive midnight.
+function withDay(data, day) {
+  var copy = {}
+  for (var key in data) copy[key] = data[key]
+  copy.streakExtendedToday = practicedOn(data.streakEndDate, day)
+  return copy
+}
+
+// What the plugin should show after a fetch, and whether the answer is a real
+// observation of today that belongs in the history. `account` is the configured
+// username, empty when it is detected; a failure then names the one it asked for.
+function applyFetch(previous, incoming, account) {
+  if (incoming.valid && !incoming.fromCache)
+    return { userData: incoming, isStale: false, lastError: "", record: true }
+  if (incoming.valid)
+    return { userData: incoming, isStale: true, lastError: "Duolingo is unreachable", record: false }
+  var error = incoming.error || "Failed to fetch Duolingo data"
+  var asked = account || incoming.username || ""
+  var sameAccount = !asked || (!!previous && String(previous.username).toLowerCase() === asked.toLowerCase())
+  if (previous && previous.valid && sameAccount && !incoming.needsUsername)
+    return { userData: previous, isStale: true, lastError: error, record: false }
+  return { userData: incoming, isStale: false, lastError: error, record: false }
+}
+
+// A lesson may have been done elsewhere since the last answer.
+var MAX_ANSWER_AGE_MS = 2 * 60 * 1000
+
+// What to do about today's reminder: send "pending", send "offline" (cannot
+// tell, so warn softly), "refresh" to ask Duolingo first, or "" for nothing.
+// state: { userData, isStale, failed, hasHistory, practicedToday, answerAgeMs }
+function reminderDue(state, hour, remindHour) {
+  var data = state.userData
+  var known = !!(data && data.valid)
+  if (hour < remindHour) return ""
+  if (known && data.streakExtendedToday) return ""
+  var due = "pending"
+  if (!known || state.isStale) {
+    if (state.practicedToday || !state.failed || (data && data.needsUsername)) return ""
+    if (!known && !state.hasHistory) return ""
+    due = "offline"
+  }
+  return state.answerAgeMs > MAX_ANSWER_AGE_MS ? "refresh" : due
+}
+
+// This widget's entry in the bar config, whichever section holds it.
+function findWidgetEntry(barConfig) {
+  var ids = ["user.duolingo", "duolingo"]
+  function firstMatch(entries) {
+    if (!Array.isArray(entries)) return null
+    for (var i = 0; i < entries.length; i++)
+      if (entries[i] && ids.indexOf(entries[i].id) !== -1) return entries[i]
+    return null
+  }
+  if (!barConfig) return null
+  for (var section in barConfig.layout || {}) {
+    var placed = firstMatch(barConfig.layout[section])
+    if (placed) return placed
+  }
+  var named = barConfig.entries || {}
+  return named[ids[0]] || named[ids[1]] || firstMatch(barConfig.plugins)
 }
 
 function formatMemberSince(creationDate) {
@@ -175,9 +205,10 @@ function barText(data, showXp) {
   return String(data.streak)
 }
 
-function tooltipText(data) {
+function tooltipText(data, isStale) {
   if (!data || !data.valid) return "Duolingo: Set your username in settings."
-  var status = data.streakExtendedToday ? "Streak completed for today" : "Daily lesson pending"
+  var status = data.streakExtendedToday ? "Streak completed for today"
+    : isStale ? "Offline, showing last saved data" : "Daily lesson pending"
   var best = (data.longestStreak && data.longestStreak > data.streak) ? " (best: " + data.longestStreak + "d)" : ""
   var since = data.streakStart ? " · since " + data.streakStart : ""
   return "Duolingo (@" + data.username + ") · " + data.streak + " day streak" + best + since + " · " + formatNumber(data.totalXp) + " XP · " + status

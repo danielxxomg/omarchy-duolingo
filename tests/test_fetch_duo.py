@@ -25,11 +25,13 @@ def load_fetch_module():
     return mod
 
 
+# Mirrors the fields the public endpoint really returns. It has no
+# "streak_extended_today": the last practice day is currentStreak.endDate.
 VALID_USERS = [{
     "username": "emma_learn",
     "streak": 12,
-    "streak_extended_today": True,
-    "topLanguage": "Spanish",
+    "streakData": {"currentStreak": {
+        "length": 12, "startDate": "2026-08-22", "endDate": "2026-09-02"}},
     "totalXp": 5000,
     "courses": [{"title": "Spanish", "learningLanguage": "es",
                  "xp": 4000, "crowns": 20}],
@@ -68,7 +70,8 @@ class TestFetch(DetchBase_placeholder if False else FetchDuoTestBase):
         self.assertTrue(data["valid"])
         self.assertEqual(data["username"], "emma_learn")
         self.assertEqual(data["streak"], 12)
-        self.assertEqual(data["streakExtendedToday"], True)
+        self.assertEqual(data["streakEndDate"], "2026-09-02")
+        self.assertFalse(data["fromCache"])
         self.assertEqual(data["courses"][0]["learningLanguage"], "es")
         self.assertNotIn("users", data)
         self.assertNotIn("picture", data)
@@ -137,13 +140,89 @@ class TestRefusals(FetchDuoTestBase):
             out, code = self.mod.fetch("x", deadline=time.monotonic() + 10)
         self.assertFalse(json.loads(out)["valid"])
 
-    def test_no_username_falls_back_to_cache(self):
+    def write_cache(self, doc):
         os.makedirs(self.cache_dir, exist_ok=True)
         with open(self.cache_file, "w") as fh:
-            fh.write(json.dumps({"valid": True, "username": "cached_user", "streak": 3}))
+            fh.write(json.dumps(doc))
+
+    def fetch_offline(self, username):
+        with mock.patch.object(self.mod.urllib.request, "urlopen", side_effect=OSError("boom")):
+            out, code = self.mod.fetch(username, deadline=time.monotonic() + 10)
+        return json.loads(out), code
+
+    def test_no_username_never_shows_cache_as_current_data(self):
+        self.write_cache({"valid": True, "username": "cached_user", "streak": 3})
         out, code = self.mod.fetch("", deadline=time.monotonic() + 10)
+        data = json.loads(out)
+        self.assertEqual(code, 1)
+        self.assertFalse(data["valid"])
+        self.assertTrue(data["needsUsername"])
+        self.assertEqual(data["lastUsername"], "cached_user")
+
+    def test_no_username_and_no_cache_has_no_last_username(self):
+        out, _ = self.mod.fetch("", deadline=time.monotonic() + 10)
+        self.assertEqual(json.loads(out)["lastUsername"], "")
+
+    def test_failed_detection_asks_about_the_last_account(self):
+        self.write_cache({"valid": True, "username": "emma_learn", "streak": 3})
+        with mock.patch.object(self.mod.urllib.request, "urlopen",
+                               return_value=self.fake_response(self.body(VALID_USERS))) as urlopen:
+            out, code = self.mod.fetch_undetected(deadline=time.monotonic() + 10)
+        self.assertIn("username=emma_learn", urlopen.call_args[0][0].full_url)
+        self.assertEqual(json.loads(out)["streak"], 12)
+        self.assertFalse(json.loads(out)["fromCache"])
+
+    def test_failures_name_the_account_that_was_asked(self):
+        users = self.fake_response(self.body([]))
+        with mock.patch.object(self.mod.urllib.request, "urlopen", return_value=users):
+            out, code = self.mod.fetch("emma_learn", deadline=time.monotonic() + 10)
+        self.assertEqual(code, 1)
+        self.assertEqual(json.loads(out)["username"], "emma_learn")
+        with mock.patch.object(self.mod, "_http_fetch", return_value=None):
+            out, _ = self.mod.fetch("emma_learn", deadline=time.monotonic() + 10)
+        self.assertEqual(json.loads(out)["username"], "emma_learn")
+        out, _ = self.mod.fetch("not a name!", deadline=time.monotonic() + 10)
+        self.assertNotIn("not a name!", out)
+
+    def test_failed_detection_without_a_last_account_needs_a_username(self):
+        out, _ = self.mod.fetch_undetected(deadline=time.monotonic() + 10)
+        self.assertTrue(json.loads(out)["needsUsername"])
+
+    def test_username_with_a_leading_dash_never_triggers_detection(self):
+        with mock.patch.object(self.mod.sys, "argv", ["fetch-duo.py", "-bob"]), \
+                mock.patch("subprocess.run") as detect, \
+                mock.patch.object(self.mod, "fetch", return_value=("{}", 0)) as fetch, \
+                mock.patch.object(self.mod.sys, "stdout", io.StringIO()), \
+                self.assertRaises(SystemExit):
+            self.mod.main()
+        detect.assert_not_called()
+        fetch.assert_called_once_with("-bob")
+
+    def test_offline_cache_is_marked_as_cache(self):
+        self.write_cache({"valid": True, "username": "emma_learn", "streak": 3})
+        data, code = self.fetch_offline("Emma_Learn")
         self.assertEqual(code, 0)
-        self.assertEqual(json.loads(out)["username"], "cached_user")
+        self.assertEqual(data["streak"], 3)
+        self.assertTrue(data["fromCache"])
+
+    def test_offline_never_shows_another_account(self):
+        self.write_cache({"valid": True, "username": "someone_else", "streak": 99})
+        data, code = self.fetch_offline("emma_learn")
+        self.assertEqual(code, 1)
+        self.assertFalse(data["valid"])
+
+    def test_raw_cache_from_old_versions_is_ignored(self):
+        self.write_cache({"users": VALID_USERS})
+        data, _ = self.fetch_offline("emma_learn")
+        self.assertFalse(data["valid"])
+
+    def test_malformed_streak_end_date_is_dropped(self):
+        for bad in [None, 20260902, "2026-9-2", "2026-09-02T10:00:00", "<b>"]:
+            users = [dict(VALID_USERS[0], streakData={"currentStreak": {"endDate": bad}})]
+            with mock.patch.object(self.mod.urllib.request, "urlopen",
+                                   return_value=self.fake_response(self.body(users))):
+                out, _ = self.mod.fetch("emma_learn", deadline=time.monotonic() + 10)
+            self.assertEqual(json.loads(out)["streakEndDate"], "")
 
     def test_cache_write_is_0600(self):
         os.makedirs(self.cache_dir, exist_ok=True)
@@ -221,7 +300,15 @@ class TestRefusals(FetchDuoTestBase):
             out, code = self.mod.fetch("avatar_user", deadline=time.monotonic() + 10)
         self.assertEqual(code, 0)
         data = json.loads(out)
-        self.assertEqual(data["avatar"], long_avatar)
+        self.assertEqual(data["avatar"], long_avatar + "/xlarge")
+
+    def test_avatar_size_is_not_added_twice(self):
+        for size in ["small", "medium", "large", "xlarge", "xxlarge"]:
+            users = [dict(VALID_USERS[0], picture="https://img.example/u/" + size)]
+            with mock.patch.object(self.mod.urllib.request, "urlopen",
+                                   return_value=self.fake_response(self.body(users))):
+                out, _ = self.mod.fetch("emma_learn", deadline=time.monotonic() + 10)
+            self.assertEqual(json.loads(out)["avatar"], "https://img.example/u/" + size)
 
     def test_has_plus_handling(self):
         # Explicit true
