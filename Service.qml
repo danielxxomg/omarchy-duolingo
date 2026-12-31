@@ -335,14 +335,12 @@ Item {
   function justWoke() { return Math.abs(Date.now() - root.lastTick) > 3 * clock.interval }
 
   function tick() {
-    var now = Date.now()
     var woke = root.justWoke()
     var asking = fetchProc.running
-    root.lastTick = now
+    root.lastTick = Date.now()
     if (woke) root.failingSince = 0
     root.followClock()
-    var retry = root.failingSince > 0
-      && now - root.answeredAt >= Coach.retryAfterMs(root.failingMs(), root.unreachable)
+    var retry = root.failingSince > 0 && Coach.retriesSoon(root.failingMs(), root.unreachable)
     if (woke && asking) root.refreshQueued = true // asked before the sleep
     else if (woke || retry) root.refresh()
     root.checkCoach()

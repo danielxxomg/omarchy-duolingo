@@ -5,7 +5,7 @@ import vm from "node:vm";
 
 const source = fs.readFileSync(new URL("../Coach.js", import.meta.url), "utf8").replace(".pragma library", "");
 const coach = vm.runInNewContext(`(() => { ${source}; return {
-  lessonStatus, isExpired, isMilestone, stateFor, decide, retryAfterMs, markSent, snooze, skip, resume, remindMinute, practiceMinute } })()`);
+  lessonStatus, isExpired, isMilestone, stateFor, decide, retriesSoon, markSent, snooze, skip, resume, remindMinute, practiceMinute } })()`);
 const same = (actual, expected, message) => assert.deepEqual(JSON.parse(JSON.stringify(actual)), expected, message);
 
 const DAY = "2026-12-24";
@@ -105,12 +105,12 @@ test("in 30 minutes also repeats the message sent while offline", () => {
   assert.equal(decide("23:59", { ...offline, state: late }).send, "");
 });
 
-test("without a connection it asks again soon, then less often", () => {
-  const tick = 30 * 1000;
-  assert.ok(coach.retryAfterMs(0, true) <= tick, "at every tick of the clock");
-  assert.ok(coach.retryAfterMs(9 * MINUTE, true) <= tick);
-  assert.equal(coach.retryAfterMs(10 * MINUTE, true), 5 * MINUTE);
-  assert.equal(coach.retryAfterMs(0, false), 5 * MINUTE, "Duolingo answered with an error: do not insist");
+test("without a connection it insists for ten minutes, never longer", () => {
+  assert.equal(coach.retriesSoon(0, true), true);
+  assert.equal(coach.retriesSoon(10 * MINUTE - 1, true), true);
+  for (const failingMs of [10 * MINUTE, 60 * MINUTE, 24 * 60 * MINUTE])
+    assert.equal(coach.retriesSoon(failingMs, true), false, String(failingMs));
+  assert.equal(coach.retriesSoon(0, false), false, "Duolingo answered with an error: insisting does not help");
 });
 
 test("nothing is sent without an account, when done, or on a rest day", () => {

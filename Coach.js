@@ -15,8 +15,6 @@ var MAX_ANSWER_AGE_MS = 2 * 60 * 1000
 // Wi-Fi takes a moment after the computer starts or wakes up, so a shorter
 // interruption is not worth a message.
 var OFFLINE_NOTICE_MS = 10 * 60 * 1000
-var RETRY_SOON_MS = 20 * 1000 // less than the clock's 30 s, so every tick asks
-var RETRY_LATER_MS = 5 * 60 * 1000
 
 var LEARN_MIN_DAYS = 7
 var LEARN_WINDOW_DAYS = 28
@@ -40,10 +38,11 @@ function lessonStatus(input) {
   return input.doneInHistory ? "done" : "unknown"
 }
 
-// How long after a failed answer to ask again. `failingMs` is how long it has
-// been failing. An error from Duolingo itself is not fixed by insisting.
-function retryAfterMs(failingMs, unreachable) {
-  return unreachable && failingMs < OFFLINE_NOTICE_MS ? RETRY_SOON_MS : RETRY_LATER_MS
+// Whether to ask again without waiting for the regular refresh, given how long
+// it has been failing. Only for lack of a connection, and only until the notice:
+// from then on nobody is asked more often than the person chose.
+function retriesSoon(failingMs, unreachable) {
+  return unreachable && failingMs < OFFLINE_NOTICE_MS
 }
 
 function isMilestone(streak) {
