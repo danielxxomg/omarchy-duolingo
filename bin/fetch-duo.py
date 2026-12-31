@@ -11,17 +11,28 @@ Security contract (marketplace review #4297, finding #3):
 - Cache writes are exclusive 0600 atomic renames anchored to a pinned
   directory fd (duoio); cache reads are descriptor-bound, no-follow, and
   size-capped.
+
+With --avatar it downloads the profile picture of the last answer instead
+(marketplace review #19662):
+- Only from Duolingo's own hosts, over https, without following redirects.
+- Under a byte ceiling and a deadline for the whole operation, and only a PNG
+  or JPEG of bounded dimensions is kept.
+- The shell loads that local copy, never the remote address.
 """
+import hashlib
+import http.client
 import io
 import json
 import os
 import re
+import signal
 import socket
 import sys
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from duoio import (  # noqa: E402
@@ -43,6 +54,17 @@ MAX_STR = 120
 MAX_STR_LONG = 80
 MAX_AVATAR_STR = 1024
 AVATAR_SIZES = ("/small", "/medium", "/large", "/xlarge", "/xxlarge")
+# The hosts Duolingo serves profile pictures from, and a plain path: no
+# credentials, port, query or fragment.
+AVATAR_URL_RE = re.compile(
+    r"https://(?:simg-ssl\.duolingo\.com|d3gq3s1iyyx31w\.cloudfront\.net)"
+    r"/[A-Za-z0-9._~%!$&'()*+,;=:@/-]+")
+AVATAR_PREFIX = "avatar-"
+AVATAR_SECONDS = 10
+MAX_AVATAR_BYTES = 256 * 1024
+MAX_AVATAR_SIDE = 1024
+USER_AGENT = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+              "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
 
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{2,25}$")
 ISO_DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -123,10 +145,7 @@ def _needs_username(cached):
 def _http_fetch(username, deadline):
     url = ("https://www.duolingo.com/2017-06-30/users?username="
            + urllib.parse.quote(username, safe=""))
-    req = urllib.request.Request(url, headers={
-        "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-                      "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-    })
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     try:
         with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as resp:
             chunks = []
@@ -176,6 +195,18 @@ def _truncated_str(value, limit):
     return value.strip()[:limit]
 
 
+def avatar_url(value):
+    """The picture's address, or "" when Duolingo does not serve it itself."""
+    url = _clean_str(value, MAX_AVATAR_STR)
+    if url.startswith("//"):
+        url = "https:" + url
+    if not AVATAR_URL_RE.fullmatch(url):
+        return ""
+    if not url.endswith(AVATAR_SIZES):
+        url += "/xlarge"  # Duolingo answers 400 to a picture without a size
+    return url if len(url) <= MAX_AVATAR_STR else ""
+
+
 def normalize(body):
     """Validate schema and project the upstream user into the plugin shape.
 
@@ -204,13 +235,7 @@ def normalize(body):
     # Privacy: the upstream display name (often the legal name) is never
     # projected or persisted; the public username doubles as the title.
     fullname = username
-    avatar = _clean_str(user.get("picture"), MAX_AVATAR_STR)
-    if avatar.startswith("//"):
-        avatar = "https:" + avatar
-    if avatar and not avatar.startswith("https://"):
-        avatar = ""  # only https accepted
-    if avatar and not avatar.endswith(AVATAR_SIZES):
-        avatar += "/xlarge"  # Duolingo answers 400 to a picture without a size
+    avatar = avatar_url(user.get("picture"))
     streak = user.get("streak", 0)
     if not isinstance(streak, int) or isinstance(streak, bool) or not 0 <= streak <= 100000:
         return None
@@ -344,10 +369,109 @@ def _cache_read():
         return None
     if not isinstance(data.get("username"), str) or not USERNAME_RE.match(data["username"]):
         return None
+    # Versions before 2.0.1 saved an address from any host.
+    data["avatar"] = avatar_url(data.get("avatar"))
     return data
 
 
+class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
+    """A redirect could lead away from Duolingo's hosts; it is an error."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+AVATAR_OPENER = urllib.request.build_opener(_RefuseRedirects)
+
+
+def fetch_avatar():
+    """Return (stdout_text, exit_code) with the local copy of the last account's
+    picture, downloaded only when it is not there yet."""
+    cached = _cache_read()
+    url = cached["avatar"] if cached else ""
+    if not url:
+        return "", 1
+    name = AVATAR_PREFIX + hashlib.sha256(url.encode("utf-8")).hexdigest()[:32]
+    try:
+        dirfd = os.open(CACHE_DIR, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError:
+        return "", 1
+    try:
+        if not _avatar_saved(dirfd, name):
+            req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+            with AVATAR_OPENER.open(req, timeout=HTTP_TIMEOUT) as resp:
+                data = resp.read(MAX_AVATAR_BYTES + 1)
+                missing = resp.length  # not zero when the connection was cut
+            if missing or len(data) > MAX_AVATAR_BYTES or not _is_small_picture(data):
+                return "", 1
+            atomic_write_dirfd(dirfd, data, max_bytes=MAX_AVATAR_BYTES, name=name)
+            _drop_other_avatars(dirfd, name)
+    except (OSError, ValueError, http.client.HTTPException):
+        return "", 1
+    finally:
+        os.close(dirfd)
+    return json.dumps({"avatar": url, "file": Path(CACHE_DIR, name).as_uri()}), 0
+
+
+def _avatar_saved(dirfd, name):
+    try:
+        fd = open_regular_nofollow(name, dir_fd=dirfd)
+    except DuoIOError:
+        return False
+    try:
+        return _is_small_picture(read_bounded(fd, MAX_AVATAR_BYTES))
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+
+
+def _drop_other_avatars(dirfd, keep):
+    for name in os.listdir(dirfd):
+        if name.startswith(AVATAR_PREFIX) and name != keep:
+            os.unlink(name, dir_fd=dirfd)
+
+
+def _is_small_picture(data):
+    """Whether this is a whole PNG or JPEG that decodes to a bounded size: a few
+    bytes can declare an enormous picture."""
+    if not data.endswith((b"IEND\xaeB`\x82", b"\xff\xd9")):
+        return False
+    size = _png_size(data) or _jpeg_size(data)
+    return size is not None and all(0 < side <= MAX_AVATAR_SIDE for side in size)
+
+
+def _png_size(data):
+    if len(data) < 24 or data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
+        return None
+    return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+
+
+def _jpeg_size(data):
+    if data[:2] != b"\xff\xd8":
+        return None
+    pos = 2
+    while pos + 9 <= len(data) and data[pos] == 0xFF:
+        marker = data[pos + 1]
+        # No length follows these, or they do not belong before the frame header.
+        # Taking the next bytes for one would let a small header hide the real one.
+        if marker < 0xC0 or 0xD0 <= marker <= 0xD9 or marker == 0xFF:
+            return None
+        # The frame header; C4, C8 and CC in that range are other segments.
+        if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
+            return (int.from_bytes(data[pos + 7:pos + 9], "big"),
+                    int.from_bytes(data[pos + 5:pos + 7], "big"))
+        pos += 2 + int.from_bytes(data[pos + 2:pos + 4], "big")
+    return None
+
+
 def main():
+    if sys.argv[1:] == ["--avatar"]:
+        # Ends the process whatever it is waiting for, name lookup included.
+        signal.alarm(AVATAR_SECONDS)
+        out, code = fetch_avatar()
+        sys.stdout.write(out)
+        sys.exit(code)
     username = ""
     no_detect = False
     for arg in sys.argv[1:]:

@@ -36,7 +36,7 @@ function loadLibraryInto(exports, name) {
     ;Object.assign(__exports, { pad2, dayKey, FLAG_MAP, getLanguageFlag, parseUserData,
       memberYear, formatNumber, statusSummary, emptyHistory, keyToDate,
       shiftDay, pruneHistory, normalizeHistory, xpToday, weekHistory, fraction,
-      practicedOn, withDay, applyFetch, findWidgetEntry })`);
+      practicedOn, withDay, applyFetch, avatarFile, findWidgetEntry })`);
   fn(exports);
 }
 
@@ -94,6 +94,19 @@ test("parseUserData accepts the normalized helper document", () => {
   assert.equal(r.longestStreak, 45);
   assert.equal(r.courses[0].flag, "🇪🇸");
   assert.equal(r.courses[1].fraction, 0.25);
+});
+
+test("avatarFile accepts only the local copy of the picture in use", () => {
+  const url = "https://simg-ssl.duolingo.com/avatars/1/abc/xlarge";
+  const file = "file:///home/emma/.local/state/duolingo/avatar-1";
+  assert.equal(model.avatarFile(JSON.stringify({ avatar: url, file }), url), file);
+  // The account changed while the picture was on its way.
+  assert.equal(model.avatarFile(JSON.stringify({ avatar: url, file }), url + "2"), "");
+  assert.equal(model.avatarFile(JSON.stringify({ avatar: "", file }), ""), "");
+  for (const bad of ["https://img.example/a", "//img.example/a", "file://img.example/a", 7, null])
+    assert.equal(model.avatarFile(JSON.stringify({ avatar: url, file: bad }), url), "");
+  for (const raw of ["", "null", "not json", "[]"])
+    assert.equal(model.avatarFile(raw, url), "");
 });
 
 test("parseUserData fills in missing profile fields", () => {

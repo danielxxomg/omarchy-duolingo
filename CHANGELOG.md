@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.1] - 2026-12-30
+
+After `omarchy plugin update user.duolingo`, run `omarchy restart shell`.
+
+### Security
+
+- **Profile picture**: it is now downloaded only from Duolingo's own hosts, without following redirects and within size and time limits, and the panel shows that local copy. Before, the shell loaded whatever https address the answer named, with no limit. Without a valid picture, the panel shows Duo.
+
+### Fixed
+
+- The README said the stats lookup was the only network request. It now lists the profile picture too.
+
 ## [2.0.0] - 2026-12-24
 
 The widget becomes a habit coach: it helps you do today's lesson instead of only counting it.

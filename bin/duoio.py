@@ -100,7 +100,7 @@ def atomic_write_dirfd(dirfd, payload, max_bytes, expect_rev_less_than=None,
       before the rename to close the check-vs-use window.
     - fsyncs the temp file and the directory so the rename is durable.
     """
-    payload_bytes = payload.encode("utf-8")
+    payload_bytes = payload if isinstance(payload, bytes) else payload.encode("utf-8")
     if len(payload_bytes) > max_bytes:
         raise DuoIOError(errno.EFBIG, "payload over cap", str(len(payload_bytes)))
     if expect_rev_less_than is not None:
