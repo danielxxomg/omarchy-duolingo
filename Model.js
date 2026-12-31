@@ -188,6 +188,15 @@ function formatNumber(num) {
   return num.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",")
 }
 
+// At most four characters: 999, 22k, 1.2M. Cut, not rounded, like a counter.
+function formatShort(num) {
+  var value = Math.floor(Number(num) || 0)
+  if (value < 1000) return String(value)
+  if (value < 1000000) return Math.floor(value / 1000) + "k"
+  var millions = value / 1000000
+  return (millions < 10 ? Math.floor(millions * 10) / 10 : Math.floor(millions)) + "M"
+}
+
 function statusSummary(data) {
   if (!data || !data.valid) return "Duolingo: Disconnected or user not configured."
   var state = data.streakExtendedToday ? "Completed" : "Pending"

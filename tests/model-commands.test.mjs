@@ -36,7 +36,7 @@ function loadLibraryInto(exports, name) {
     ;Object.assign(__exports, { pad2, dayKey, FLAG_MAP, getLanguageFlag, parseUserData,
       memberYear, formatNumber, statusSummary, emptyHistory, keyToDate,
       shiftDay, pruneHistory, normalizeHistory, xpToday, weekHistory, fraction,
-      practicedOn, withDay, applyFetch, avatarFile, findWidgetEntry })`);
+      practicedOn, withDay, applyFetch, avatarFile, formatShort, findWidgetEntry })`);
   fn(exports);
 }
 
@@ -94,6 +94,13 @@ test("parseUserData accepts the normalized helper document", () => {
   assert.equal(r.longestStreak, 45);
   assert.equal(r.courses[0].flag, "🇪🇸");
   assert.equal(r.courses[1].fraction, 0.25);
+});
+
+test("formatShort fits a narrow bar and never rounds up", () => {
+  const cases = { 0: "0", 7: "7", 999: "999", 1000: "1k", 22431: "22k", 99999: "99k", 123456: "123k",
+    999999: "999k", 1000000: "1M", 1290000: "1.2M", 12900000: "12M" };
+  for (const [number, text] of Object.entries(cases)) assert.equal(model.formatShort(Number(number)), text);
+  for (const bad of [null, undefined, NaN]) assert.equal(model.formatShort(bad), "0");
 });
 
 test("avatarFile accepts only the local copy of the picture in use", () => {
