@@ -169,7 +169,7 @@ omarchy-shell user.duolingo run "<command>"   # Run a command from the table abo
 | :--- | :--- | :--- |
 | 1.2.0 | `bar-widget`, `service` | `barWidget`, `service` |
 | 1.3.0 | `bar-widget`, `overlay`, `service` | `barWidget`, `overlay`, `service` |
-| 2.0.0 | `bar-widget`, `service` | `barWidget`, `service` |
+| 2.0.0, 2.0.1 | `bar-widget`, `service` | `barWidget`, `service` |
 
 ---
 
