@@ -158,7 +158,7 @@ def _http_fetch(username, deadline):
                     break
                 got += len(chunk)
                 if got > MAX_RESPONSE_BYTES:
-                    return None
+                    raise UpstreamError("Invalid Duolingo response")
                 chunks.append(chunk)
             return b"".join(chunks)
     except urllib.error.HTTPError as e:

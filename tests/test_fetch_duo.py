@@ -104,6 +104,17 @@ class TestRefusals(FetchDuoTestBase):
         self.assertEqual(code, 1)
         self.assertFalse(json.loads(out)["valid"])
 
+    def test_an_unusable_answer_is_not_a_lack_of_connection(self):
+        # Quick retries are only for lack of a connection.
+        too_long = b"x" * (self.mod.MAX_RESPONSE_BYTES + 8)
+        for body in [b"", b"<html>sign in</html>", b'{"users":', b'{"users": [{}]}', too_long]:
+            with mock.patch.object(self.mod.urllib.request, "urlopen",
+                                   return_value=self.fake_response(body)):
+                out, code = self.mod.fetch("emma_learn", deadline=time.monotonic() + 10)
+            data = json.loads(out)
+            self.assertEqual((code, data["error"]), (1, "Invalid Duolingo response"), body[:20])
+            self.assertNotIn("unreachable", data, body[:20])
+
     def test_schema_rejects_empty_users(self):
         with mock.patch.object(self.mod.urllib.request, "urlopen",
                                return_value=self.fake_response(self.body([]))):
