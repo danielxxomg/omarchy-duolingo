@@ -111,7 +111,7 @@ def fetch(username, deadline=None):
         cached = _cache_read()
         if cached is not None and cached["username"].lower() == username.lower():
             return _emit_cached(cached)
-        return _failure(username, "Network error fetching Duolingo data")
+        return _failure(username, "Network error fetching Duolingo data", unreachable=True)
     return _needs_username(_cache_read())
 
 
@@ -124,9 +124,9 @@ def fetch_undetected(deadline=None):
     return fetch(cached["username"] if cached else "", deadline)
 
 
-def _failure(username, error):
+def _failure(username, error, **details):
     # Names the account, so the reader never keeps showing a different one.
-    return json.dumps({"valid": False, "error": error, "username": username}), 1
+    return json.dumps({"valid": False, "error": error, "username": username, **details}), 1
 
 
 def _emit_cached(cached):
@@ -158,7 +158,7 @@ def _http_fetch(username, deadline):
                     break
                 got += len(chunk)
                 if got > MAX_RESPONSE_BYTES:
-                    return None
+                    raise UpstreamError("Invalid Duolingo response")
                 chunks.append(chunk)
             return b"".join(chunks)
     except urllib.error.HTTPError as e:

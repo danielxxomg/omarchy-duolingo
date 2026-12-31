@@ -66,6 +66,7 @@ function parseUserData(rawText) {
     failure.lastUsername = cleanUsername(parsed && parsed.lastUsername)
     failure.username = cleanUsername(parsed && parsed.username)
     failure.notFound = /not found/i.test(failure.error)
+    failure.unreachable = !!parsed && parsed.unreachable === true
     return failure
   }
 
@@ -74,6 +75,7 @@ function parseUserData(rawText) {
   var data = {
     valid: true,
     fromCache: parsed.fromCache === true,
+    unreachable: parsed.fromCache === true, // the saved answer is only used without a connection
     username: parsed.username || "",
     fullname: parsed.fullname || parsed.username || "Duolingo Learner",
     streak: streak,
@@ -102,7 +104,7 @@ function avatarFile(raw, url) {
 }
 
 function invalidUserData(error) {
-  return { valid: false, error: error, needsUsername: false, lastUsername: "", username: "", notFound: false }
+  return { valid: false, error: error, needsUsername: false, lastUsername: "", username: "", notFound: false, unreachable: false }
 }
 
 function cleanUsername(value) { return USERNAME_RE.test(String(value || "")) ? String(value) : "" }
@@ -186,6 +188,15 @@ function memberYear(creationDate) {
 function formatNumber(num) {
   if (num === null || num === undefined || isNaN(num)) return "0"
   return num.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",")
+}
+
+// At most four characters: 999, 22k, 1.2M. Cut, not rounded, like a counter.
+function formatShort(num) {
+  var value = Math.floor(Number(num) || 0)
+  if (value < 1000) return String(value)
+  if (value < 1000000) return Math.floor(value / 1000) + "k"
+  var millions = value / 1000000
+  return (millions < 10 ? Math.floor(millions * 10) / 10 : Math.floor(millions)) + "M"
 }
 
 function statusSummary(data) {

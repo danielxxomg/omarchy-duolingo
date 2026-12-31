@@ -104,6 +104,17 @@ class TestRefusals(FetchDuoTestBase):
         self.assertEqual(code, 1)
         self.assertFalse(json.loads(out)["valid"])
 
+    def test_an_unusable_answer_is_not_a_lack_of_connection(self):
+        # Quick retries are only for lack of a connection.
+        too_long = b"x" * (self.mod.MAX_RESPONSE_BYTES + 8)
+        for body in [b"", b"<html>sign in</html>", b'{"users":', b'{"users": [{}]}', too_long]:
+            with mock.patch.object(self.mod.urllib.request, "urlopen",
+                                   return_value=self.fake_response(body)):
+                out, code = self.mod.fetch("emma_learn", deadline=time.monotonic() + 10)
+            data = json.loads(out)
+            self.assertEqual((code, data["error"]), (1, "Invalid Duolingo response"), body[:20])
+            self.assertNotIn("unreachable", data, body[:20])
+
     def test_schema_rejects_empty_users(self):
         with mock.patch.object(self.mod.urllib.request, "urlopen",
                                return_value=self.fake_response(self.body([]))):
@@ -210,6 +221,15 @@ class TestRefusals(FetchDuoTestBase):
         self.assertEqual(code, 0)
         self.assertEqual(data["streak"], 3)
         self.assertTrue(data["fromCache"])
+
+    def test_only_a_missing_connection_is_called_unreachable(self):
+        data, code = self.fetch_offline("emma_learn")
+        self.assertEqual((code, data["unreachable"]), (1, True))
+        for status in [404, 429, 500]:
+            error = self.mod.urllib.error.HTTPError("u", status, "No", {}, io.BytesIO())
+            with mock.patch.object(self.mod.urllib.request, "urlopen", side_effect=error):
+                out, _ = self.mod.fetch("emma_learn", deadline=time.monotonic() + 10)
+            self.assertNotIn("unreachable", json.loads(out))
 
     def test_offline_never_shows_another_account(self):
         self.write_cache({"valid": True, "username": "someone_else", "streak": 99})

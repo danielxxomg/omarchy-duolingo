@@ -5,14 +5,15 @@ import vm from "node:vm";
 
 const source = fs.readFileSync(new URL("../Coach.js", import.meta.url), "utf8").replace(".pragma library", "");
 const coach = vm.runInNewContext(`(() => { ${source}; return {
-  lessonStatus, isExpired, isMilestone, stateFor, decide, markSent, snooze, skip, resume, remindMinute, practiceMinute } })()`);
+  lessonStatus, isExpired, isMilestone, stateFor, decide, retriesSoon, markSent, snooze, skip, resume, remindMinute, practiceMinute } })()`);
 const same = (actual, expected, message) => assert.deepEqual(JSON.parse(JSON.stringify(actual)), expected, message);
 
 const DAY = "2026-12-24";
 const at = (time) => { const [h, m] = time.split(":").map(Number); return h * 60 + m; };
+const MINUTE = 60 * 1000;
 const fresh = () => coach.stateFor(null, DAY);
 const decide = (time, over = {}) => coach.decide({
-  minute: at(time), status: "pending", remindAt: at("20:00"), state: fresh(), tracked: true, answerAgeMs: 1000, ...over });
+  minute: at(time), status: "pending", remindAt: at("20:00"), state: fresh(), tracked: true, answerAgeMs: 1000, offlineMs: 0, ...over });
 
 // --- Phases
 
@@ -67,16 +68,49 @@ test("a computer turned on late gets the last call only", () => {
 test("an old answer is refreshed before any message", () => {
   assert.equal(decide("20:00", { answerAgeMs: 10 * 60 * 1000 }).send, "refresh");
   assert.equal(decide("19:30", { answerAgeMs: 10 * 60 * 1000 }).send, "");
-  assert.equal(decide("20:00", { status: "unknown", answerAgeMs: 10 * 60 * 1000 }).send, "refresh");
+  assert.equal(decide("20:00", { status: "unknown", answerAgeMs: 10 * MINUTE, offlineMs: 10 * MINUTE }).send, "refresh");
 });
 
 test("one soft message at most while the state is unknown", () => {
-  const unknown = { status: "unknown" };
+  const unknown = { status: "unknown", offlineMs: 10 * MINUTE };
   assert.equal(decide("19:59", unknown).send, "");
   assert.equal(decide("20:00", unknown).send, "offline");
   const sent = coach.markSent(fresh(), "offline");
   assert.equal(decide("22:30", { ...unknown, state: sent }).send, "");
   assert.equal(decide("22:30", { state: sent }).send, "lastCall", "back online and still pending");
+  assert.equal(decide("20:30", { ...unknown, state: coach.markSent(fresh(), "remind") }).send, "", "already reminded");
+});
+
+test("a short interruption is never announced", () => {
+  // Wi-Fi takes a moment after the computer starts or wakes up.
+  for (const offlineMs of [0, MINUTE, 10 * MINUTE - 1])
+    assert.equal(decide("20:30", { status: "unknown", offlineMs }).send, "", String(offlineMs));
+});
+
+test("saying that Duolingo cannot be reached does not use up the reminder", () => {
+  const told = coach.markSent(fresh(), "offline");
+  assert.equal(told.reminded, false);
+  assert.equal(told.prompted, true);
+  assert.equal(decide("20:30", { state: told }).send, "remind", "back online and still pending");
+  assert.equal(decide("20:35", { state: coach.markSent(told, "remind") }).send, "");
+  assert.equal(coach.stateFor(JSON.parse(JSON.stringify(told)), DAY).offlineTold, true, "also after a restart");
+});
+
+test("in 30 minutes also repeats the message sent while offline", () => {
+  const offline = { status: "unknown", offlineMs: 60 * MINUTE };
+  const snoozed = coach.snooze(coach.markSent(fresh(), "offline"), at("20:10"));
+  assert.equal(decide("20:39", { ...offline, state: snoozed }).send, "");
+  assert.equal(decide("20:40", { ...offline, state: snoozed }).send, "offline");
+  const late = coach.snooze(coach.markSent(fresh(), "offline"), at("23:58"));
+  assert.equal(decide("23:59", { ...offline, state: late }).send, "");
+});
+
+test("without a connection it insists for ten minutes, never longer", () => {
+  assert.equal(coach.retriesSoon(0, true), true);
+  assert.equal(coach.retriesSoon(10 * MINUTE - 1, true), true);
+  for (const failingMs of [10 * MINUTE, 60 * MINUTE, 24 * 60 * MINUTE])
+    assert.equal(coach.retriesSoon(failingMs, true), false, String(failingMs));
+  assert.equal(coach.retriesSoon(0, false), false, "Duolingo answered with an error: insisting does not help");
 });
 
 test("nothing is sent without an account, when done, or on a rest day", () => {
@@ -119,14 +153,14 @@ test("the saved state survives a restart and expires with the day", () => {
   const saved = JSON.parse(JSON.stringify(coach.skip(coach.markSent(fresh(), "remind"))));
   same(coach.stateFor(saved, DAY), saved);
   same(coach.stateFor(saved, "2026-12-25"),
-    { day: "2026-12-25", skipped: false, reminded: false, lastCalled: false, prompted: false, snoozedUntil: 0 });
+    { day: "2026-12-25", skipped: false, reminded: false, lastCalled: false, offlineTold: false, prompted: false, snoozedUntil: 0 });
 });
 
 test("a damaged saved state is ignored", () => {
   for (const bad of [undefined, "x", 3, [], { day: 5 }])
     same(coach.stateFor(bad, DAY), JSON.parse(JSON.stringify(fresh())));
   same(coach.stateFor({ day: DAY, skipped: "yes", snoozedUntil: "soon", reminded: true }, DAY),
-    { day: DAY, skipped: false, reminded: true, lastCalled: false, prompted: false, snoozedUntil: 0 });
+    { day: DAY, skipped: false, reminded: true, lastCalled: false, offlineTold: false, prompted: false, snoozedUntil: 0 });
 });
 
 // --- Reminder hour
@@ -193,7 +227,7 @@ test("milestones are rare enough to stay special", () => {
 
 test("nothing is sent about an account never seen", () => {
   assert.equal(decide("20:00", { status: "unknown", tracked: false }).send, "");
-  assert.equal(decide("20:00", { status: "unknown", tracked: false, answerAgeMs: 10 * 60 * 1000 }).send, "");
+  assert.equal(decide("20:00", { status: "unknown", tracked: false, answerAgeMs: 10 * MINUTE, offlineMs: 10 * MINUTE }).send, "");
 });
 
 test("a snoozed lesson still counts as prompted", () => {

@@ -9,7 +9,9 @@ import shutil
 import stat
 import sys
 import tempfile
+import time
 import unittest
+from unittest import mock
 
 BIN_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin")
 sys.path.insert(0, BIN_DIR)
@@ -127,6 +129,37 @@ class TestAtomicWrite(unittest.TestCase):
             os.close(dirfd)
         with open(os.path.join(self.dir, "duolingo-state.json")) as fh:
             self.assertEqual(fh.read(), '{"rev":3}')
+
+    def test_what_an_interrupted_write_left_is_removed(self):
+        def leave(name, hours):
+            path = os.path.join(self.dir, name)
+            with open(path, "w") as fh:
+                fh.write("half")
+            os.utime(path, (time.time() - hours * 3600,) * 2)
+
+        leave("cache.json.tmp.123.abcdef", hours=2)
+        leave("cache.json.tmp.456.abcdef", hours=0)  # may still be in use
+        leave("history.json.tmp.123.abcdef", hours=2)  # another file's
+        leave("cache.json.bak", hours=2)
+        os.mkdir(os.path.join(self.dir, "cache.json.tmp.dir"))
+        os.utime(os.path.join(self.dir, "cache.json.tmp.dir"), (0, 0))
+        dirfd = os.open(self.dir, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            duoio.atomic_write_dirfd(dirfd, "{}", max_bytes=1024, name="cache.json")
+        finally:
+            os.close(dirfd)
+        self.assertEqual(sorted(os.listdir(self.dir)), [
+            "cache.json", "cache.json.bak", "cache.json.tmp.456.abcdef", "cache.json.tmp.dir",
+            "history.json.tmp.123.abcdef"])
+
+    def test_a_failed_cleanup_does_not_undo_a_good_write(self):
+        dirfd = os.open(self.dir, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            with mock.patch.object(duoio.os, "listdir", side_effect=OSError("I/O error")):
+                self.assertTrue(duoio.atomic_write_dirfd(dirfd, "{}", max_bytes=1024, name="cache.json"))
+        finally:
+            os.close(dirfd)
+        self.assertEqual(os.listdir(self.dir), ["cache.json"])
 
 
 if __name__ == "__main__":

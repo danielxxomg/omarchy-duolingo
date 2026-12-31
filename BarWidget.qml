@@ -69,7 +69,8 @@ BarWidget {
     if (panelLoader.item && panelLoader.item.close) panelLoader.item.close()
   }
 
-  readonly property real openPanelIndicatorWidth: barRow.implicitWidth
+  readonly property real openPanelIndicatorWidth: content.implicitWidth
+  readonly property real openPanelIndicatorHeight: content.implicitHeight
 
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
@@ -96,8 +97,8 @@ BarWidget {
     text: ""
     labelVisible: false
     hasVisualContent: true
-    fixedWidth: root.vertical ? -1 : Math.round(barRow.implicitWidth + Style.spaceReal(8.5) * 2)
-    fixedHeight: root.vertical ? Style.bar.iconSlot : -1
+    fixedWidth: root.vertical ? -1 : Math.round(content.implicitWidth + Style.spaceReal(8.5) * 2)
+    fixedHeight: root.vertical ? Math.round(content.implicitHeight + Style.spaceReal(6) * 2) : -1
     tooltipText: {
       var parts = [Strings.t(root.language, "phase." + (root.practicing ? "practicing" : root.phase))]
       if (root.hasData) parts.unshift(Strings.tn(root.language, "days", root.userData.streak))
@@ -116,16 +117,21 @@ BarWidget {
       }
     }
 
-    Row {
-      id: barRow
+    // Side by side, or Duo above the pill on a vertical bar.
+    // Positions are rounded, which keeps the picture sharp.
+    Item {
+      id: content
+      readonly property real gap: Style.space(root.vertical ? 4 : 6)
       anchors.centerIn: parent
-      spacing: Style.space(6)
+      implicitWidth: root.vertical ? Math.max(duo.width, pill.width) : duo.width + gap + pill.width
+      implicitHeight: root.vertical ? duo.height + gap + pill.height : Math.max(duo.height, pill.height)
 
       Item {
         id: duo
         width: Style.space(16)
         height: Style.space(16)
-        anchors.verticalCenter: parent.verticalCenter
+        x: root.vertical ? Math.round((content.width - width) / 2) : 0
+        y: root.vertical ? 0 : Math.round((content.height - height) / 2)
         transform: Translate { id: duoHop }
 
         Image {
@@ -154,8 +160,10 @@ BarWidget {
       // The pill's color tells the phase of the day at a glance.
       Rectangle {
         id: pill
-        anchors.verticalCenter: parent.verticalCenter
-        implicitWidth: streakLabel.implicitWidth + Style.space(12)
+        readonly property real maxWidth: root.vertical ? root.barSize - Style.space(2) : Infinity
+        x: root.vertical ? Math.round((content.width - width) / 2) : duo.width + content.gap
+        y: root.vertical ? duo.height + content.gap : Math.round((content.height - height) / 2)
+        implicitWidth: Math.min(maxWidth, streakLabel.implicitWidth + Style.space(12))
         implicitHeight: streakLabel.implicitHeight + Style.space(5)
         radius: height / 2
 
@@ -189,10 +197,17 @@ BarWidget {
         Text {
           id: streakLabel
           anchors.centerIn: parent
+          // A long number shrinks instead of leaving a vertical bar.
+          width: Math.min(implicitWidth, pill.maxWidth - Style.space(4))
+          horizontalAlignment: Text.AlignHCenter
+          verticalAlignment: Text.AlignVCenter
+          fontSizeMode: Text.HorizontalFit
+          minimumPixelSize: 7
           textFormat: Text.PlainText
           text: {
             if (!root.hasData) return "Duo"
-            return root.showXp ? Model.formatNumber(root.userData.totalXp) + " XP" : String(root.userData.streak)
+            if (!root.showXp) return String(root.userData.streak)
+            return root.vertical ? Model.formatShort(root.userData.totalXp) : Model.formatNumber(root.userData.totalXp) + " XP"
           }
           color: pill.solid ? Model.readableOn(pill.fill) : root.barTextColor
           font.family: root.bar ? root.bar.fontFamily : Style.font.family

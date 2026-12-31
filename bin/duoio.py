@@ -14,8 +14,10 @@ import json
 import os
 import re
 import stat
+import time
 
 MAX_READ_BYTES = 4 * 1024 * 1024  # 4 MiB ceiling for any single bounded read
+ABANDONED_SECONDS = 3600  # no write takes this long
 
 # O_NONBLOCK: opening a FIFO read-only would otherwise block until a writer
 # appears. For regular files it is a no-op. Type is verified via fstat right
@@ -99,6 +101,7 @@ def atomic_write_dirfd(dirfd, payload, max_bytes, expect_rev_less_than=None,
       file's "rev" is >= the value being written. Revalidated again right
       before the rename to close the check-vs-use window.
     - fsyncs the temp file and the directory so the rename is durable.
+    - removes temp files of this same name that an interrupted write left.
     """
     payload_bytes = payload if isinstance(payload, bytes) else payload.encode("utf-8")
     if len(payload_bytes) > max_bytes:
@@ -127,7 +130,28 @@ def atomic_write_dirfd(dirfd, payload, max_bytes, expect_rev_less_than=None,
     finally:
         os.close(fd)
     os.fsync(dirfd)
+    _drop_abandoned(dirfd, name + ".tmp.")
     return True
+
+
+def _drop_abandoned(dirfd, prefix):
+    """The shell can end a helper between its write and its rename.
+
+    Never raises: the write that calls this has already succeeded.
+    """
+    try:
+        entries = os.listdir(dirfd)
+    except OSError:
+        return
+    for entry in entries:
+        if not entry.startswith(prefix):
+            continue
+        try:
+            changed = os.stat(entry, dir_fd=dirfd, follow_symlinks=False).st_mtime
+            if time.time() - changed > ABANDONED_SECONDS:
+                os.unlink(entry, dir_fd=dirfd)
+        except OSError:
+            pass  # gone already, or not a file
 
 
 def _check_rev(dirfd, name, expect_rev_less_than):

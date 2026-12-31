@@ -42,6 +42,11 @@ Item {
   property string fetchedAccount: ""
   property bool refreshQueued: false
   property double answeredAt: 0
+  // Since when Duolingo has not answered; 0 while it does. `unreachable` is
+  // whether that is for lack of a connection.
+  property double failingSince: 0
+  property bool unreachable: false
+  property double lastTick: Date.now()
 
   property string currentDay: Model.dayKey(new Date())
   property int currentMinute: root.minuteOfDay()
@@ -98,8 +103,10 @@ Item {
 
   function plan(answerAgeMs) {
     return Coach.decide({ minute: root.currentMinute, status: root.lessonStatus, remindAt: root.remindAt,
-      state: root.coachState, answerAgeMs: answerAgeMs, tracked: root.tracked })
+      state: root.coachState, answerAgeMs: answerAgeMs, offlineMs: root.failingMs(), tracked: root.tracked })
   }
+
+  function failingMs() { return root.failingSince > 0 ? Date.now() - root.failingSince : 0 }
 
   function setCoachState(next) {
     root.coachState = next
@@ -211,7 +218,9 @@ Item {
     interval: 60 * 1000
     repeat: true
     onTriggered: {
-      if (Date.now() < root.sessionEndsAt) {
+      var left = root.sessionEndsAt - Date.now()
+      // More time left than at the start: the clock was set back.
+      if (left > 0 && left <= root.sessionMinutes * 60 * 1000) {
         root.refresh()
         return
       }
@@ -282,10 +291,14 @@ Item {
     root.fetching = false
     root.answeredAt = Date.now()
     root.updateClock()
-    var result = Model.applyFetch(root.userData, Model.parseUserData(raw), root.configuredUsername)
+    var answer = Model.parseUserData(raw)
+    var result = Model.applyFetch(root.userData, answer, root.configuredUsername)
     root.userData = result.userData
     root.isStale = result.isStale
     root.lastError = result.lastError
+    root.unreachable = answer.unreachable
+    if (result.record || root.lessonStatus === "setup") root.failingSince = 0
+    else if (root.failingSince === 0 || root.justWoke()) root.failingSince = root.answeredAt
     if (result.record) root.recordAnswer(result.userData)
     root.loadAvatar()
     root.checkCoach()
@@ -318,6 +331,22 @@ Item {
   }
 
   function followClock() { if (root.updateClock()) root.refresh() }
+
+  // Timers stand still while the computer sleeps, so a late tick means that it
+  // just woke up: what is on screen is old, and the network may need a moment.
+  function justWoke() { return Math.abs(Date.now() - root.lastTick) > 3 * clock.interval }
+
+  function tick() {
+    var woke = root.justWoke()
+    var asking = fetchProc.running
+    root.lastTick = Date.now()
+    if (woke) root.failingSince = 0
+    root.followClock()
+    var retry = root.failingSince > 0 && Coach.retriesSoon(root.failingMs(), root.unreachable)
+    if (woke && asking) root.refreshQueued = true // asked before the sleep
+    else if (woke || retry) root.refresh()
+    root.checkCoach()
+  }
 
   // ---------------------------------------------------------------- settings and commands
 
@@ -377,10 +406,7 @@ Item {
     interval: 30 * 1000
     running: true
     repeat: true
-    onTriggered: {
-      root.followClock()
-      root.checkCoach()
-    }
+    onTriggered: root.tick()
   }
 
   // A helper that cannot start reports nothing, not even that it ended.
