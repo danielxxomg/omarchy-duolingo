@@ -14,6 +14,7 @@ After `omarchy plugin update user.duolingo`, run `omarchy restart shell`.
 - **No false alarm without Wi-Fi**: when the computer started or woke up after your reminder hour, one failed request was enough to ask "Did you practice today?", and it used up the reminder of the day. The plugin now asks again every 30 seconds for ten minutes at most, then goes back to its usual refresh. It says that Duolingo cannot be reached only after those ten minutes, and still sends the reminder at the first answer.
 - **Up to date after sleep**: Duolingo is asked within 30 seconds of waking up. The bar used to show the answer from before the sleep until the next refresh.
 - **Vertical bar**: the widget was wider than the bar and cut off on both sides. Duo now sits above the number, long numbers shrink to fit, and total XP is shortened, as in `22k`.
+- **Practice session**: if the clock was set back during a session, Duolingo was asked every minute for much longer than the 45 minutes it should last. The session now ends.
 - Temporary files left behind when the shell stops during a save are removed.
 
 ## [2.0.1] - 2026-12-30

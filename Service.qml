@@ -218,7 +218,9 @@ Item {
     interval: 60 * 1000
     repeat: true
     onTriggered: {
-      if (Date.now() < root.sessionEndsAt) {
+      var left = root.sessionEndsAt - Date.now()
+      // More time left than at the start: the clock was set back.
+      if (left > 0 && left <= root.sessionMinutes * 60 * 1000) {
         root.refresh()
         return
       }
