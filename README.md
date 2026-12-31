@@ -51,7 +51,8 @@ A small coach on your bar that helps you do one lesson a day.
 | **Your usual hour** | Reminders start at 20:00. After seven days of practice they move to the hour you usually study, learned on your computer. Pick an hour yourself and it stays there. |
 | **Not today** | Silences the rest of the day, last call included. `resume` undoes it. |
 | **Do Not Disturb** | Only the bar changes. |
-| **Offline** | The last saved data is shown as such, never as current. |
+| **Offline** | The last saved data is shown as such, never as current. When the computer starts or wakes up, the plugin asks again every 30 seconds, and after ten minutes without an answer, about every five. Only then, and if your reminder is due, does it tell you. |
+| **Vertical bar** | Duo sits above the number. Total XP is shortened, as in `22k`. |
 | **Languages** | English and Spanish, following the language of Omarchy. To add one, copy a block in `Strings.js`. |
 | **Goal** | One lesson a day. XP is shown as a secondary, approximate number. |
 
@@ -169,7 +170,7 @@ omarchy-shell user.duolingo run "<command>"   # Run a command from the table abo
 | :--- | :--- | :--- |
 | 1.2.0 | `bar-widget`, `service` | `barWidget`, `service` |
 | 1.3.0 | `bar-widget`, `overlay`, `service` | `barWidget`, `overlay`, `service` |
-| 2.0.0, 2.0.1 | `bar-widget`, `service` | `barWidget`, `service` |
+| 2.0.0 to 2.0.2 | `bar-widget`, `service` | `barWidget`, `service` |
 
 ---
 
