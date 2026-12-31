@@ -202,8 +202,9 @@ def avatar_url(value):
         url = "https:" + url
     if not AVATAR_URL_RE.fullmatch(url):
         return ""
-    # Duolingo answers 400 to a picture without a size.
-    return url if url.endswith(AVATAR_SIZES) else url + "/xlarge"
+    if not url.endswith(AVATAR_SIZES):
+        url += "/xlarge"  # Duolingo answers 400 to a picture without a size
+    return url if len(url) <= MAX_AVATAR_STR else ""
 
 
 def normalize(body):
@@ -432,8 +433,10 @@ def _drop_other_avatars(dirfd, keep):
 
 
 def _is_small_picture(data):
-    """Whether this is a PNG or JPEG that decodes to a bounded size: a few
+    """Whether this is a whole PNG or JPEG that decodes to a bounded size: a few
     bytes can declare an enormous picture."""
+    if not data.endswith((b"IEND\xaeB`\x82", b"\xff\xd9")):
+        return False
     size = _png_size(data) or _jpeg_size(data)
     return size is not None and all(0 < side <= MAX_AVATAR_SIDE for side in size)
 

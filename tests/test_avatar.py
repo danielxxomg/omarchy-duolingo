@@ -25,14 +25,18 @@ URL = "https://simg-ssl.duolingo.com/avatars/1/abc/xlarge"
 OTHER_URL = "https://d3gq3s1iyyx31w.cloudfront.net/static/render/Body-5/xlarge"
 
 
+PNG_END = b"\0\0\0\0IEND\xaeB`\x82"
+JPEG_END = b"\xff\xd9"
+
+
 def png(width=200, height=200):
-    return b"\x89PNG\r\n\x1a\n" + struct.pack(">I4sII", 13, b"IHDR", width, height) + b"\0" * 64
+    return b"\x89PNG\r\n\x1a\n" + struct.pack(">I4sII", 13, b"IHDR", width, height) + b"\0" * 64 + PNG_END
 
 
 def jpeg(width=200, height=200):
     app = b"\xff\xe1" + struct.pack(">H", 24) + b"\0" * 22
     frame = b"\xff\xc0" + struct.pack(">HBHH", 17, 8, height, width) + b"\0" * 10
-    return b"\xff\xd8" + app + frame + b"\0" * 64
+    return b"\xff\xd8" + app + frame + b"\0" * 64 + JPEG_END
 
 
 class Answer(io.BytesIO):
@@ -67,6 +71,13 @@ class TestAvatarAddress(FetchDuoTestBase):
         ]:
             with self.subTest(bad=bad):
                 self.assertEqual(self.normalized(bad), "")
+
+    def test_an_accepted_address_is_still_accepted_when_read_back(self):
+        host = "https://simg-ssl.duolingo.com/"
+        for length in range(1000, 1030):
+            address = self.normalized(host + "a" * (length - len(host)))
+            self.assertEqual(self.mod.avatar_url(address), address, length)
+        self.assertNotEqual(self.normalized(host + "a" * (1000 - len(host))), "")
 
     def test_an_address_saved_by_an_older_version_is_checked_again(self):
         os.makedirs(self.cache_dir)
@@ -139,9 +150,9 @@ class TestAvatarDownload(FetchDuoTestBase):
 
     def test_an_answer_over_the_byte_limit_is_refused(self):
         limit = self.mod.MAX_AVATAR_BYTES
-        self.assert_refused(png() + b"\0" * limit)
-        data = png()
-        _, code, _ = self.fetch(data + b"\0" * (limit - len(data)))
+        padding = b"\0" * (limit - len(png()) - len(PNG_END))
+        self.assert_refused(png() + padding + b"\0" + PNG_END)
+        _, code, _ = self.fetch(png() + padding + PNG_END)
         self.assertEqual(code, 0)
 
     def test_no_more_than_the_limit_is_read(self):
@@ -153,7 +164,8 @@ class TestAvatarDownload(FetchDuoTestBase):
 
     def test_what_is_not_a_picture_is_refused(self):
         for data in [b"", b"<svg xmlns='http://www.w3.org/2000/svg'/>", b"<html>", b"GIF89a" + b"\0" * 64,
-                     png()[:20], jpeg()[:20], b"\xff\xd8" + b"\xff" * 64, b"\xff\xd8" + b"\0" * 64]:
+                     b"\xff\xd8" + b"\xff" * 64 + JPEG_END, b"\xff\xd8" + b"\0" * 64 + JPEG_END,
+                     b"<html>" + PNG_END, PNG_END, JPEG_END]:
             with self.subTest(data=data[:12]):
                 self.assert_refused(data)
 
@@ -180,20 +192,27 @@ class TestAvatarDownload(FetchDuoTestBase):
             body = bytearray(65533)
             body[landing - start:landing - start + len(frame(64))] = frame(64)
             with self.subTest(name=name):
-                self.assert_refused(head + segment(0xE1, bytes(body)) + frame(4096) + b"\0" * 16)
+                self.assert_refused(head + segment(0xE1, bytes(body)) + frame(4096) + JPEG_END)
 
     def test_a_download_cut_short_is_not_kept(self):
-        data = png() + b"\0" * 1000
+        for data in [png(), jpeg()]:
+            for headers in [b"Content-Length: %d\r\n" % len(data), b""]:
+                with self.subTest(data=data[:4], headers=headers):
+                    connection = mock.Mock()
+                    connection.makefile.return_value = io.BytesIO(
+                        b"HTTP/1.1 200 OK\r\n" + headers + b"\r\n" + data[:-1])
+                    answer = http.client.HTTPResponse(connection)
+                    answer.begin()
+                    with mock.patch.object(self.mod.AVATAR_OPENER, "open", return_value=answer):
+                        self.assertEqual(self.mod.fetch_avatar(), ("", 1))
+                    self.assertEqual(self.pictures(), [])
 
-        class Cut:
-            def makefile(self, *args):
-                return io.BytesIO(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(data) + data[:100])
-
-        answer = http.client.HTTPResponse(Cut())
-        answer.begin()
-        with mock.patch.object(self.mod.AVATAR_OPENER, "open", return_value=answer):
-            self.assertEqual(self.mod.fetch_avatar(), ("", 1))
-        self.assertEqual(self.pictures(), [])
+    def test_a_saved_copy_that_was_cut_short_is_downloaded_again(self):
+        self.fetch(png())
+        with open(os.path.join(self.cache_dir, self.pictures()[0]), "wb") as fh:
+            fh.write(png()[:-1])
+        _, code, requests = self.fetch(png())
+        self.assertEqual((code, requests), (0, 1))
 
     def test_network_errors_leave_no_picture(self):
         for error in [OSError("offline"), ValueError("Invalid IPv6 URL"), http.client.BadStatusLine("x"), urllib.error.HTTPError(URL, 403, "Forbidden", {}, io.BytesIO())]:
