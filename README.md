@@ -209,10 +209,16 @@ The plugin reads **no** Duolingo credentials, cookies, or tokens. What touches l
 
 - `~/.local/state/duolingo/duolingo-cache.json` — normalized public stats (username, streak, XP, courses). Created `0600`.
 - `~/.local/state/duolingo/history.json` — daily streak and XP snapshots, the minute each lesson was detected (to learn your usual hour), and today's reminder state. Created `0600`.
+- `~/.local/state/duolingo/avatar-*` — a copy of your profile picture, replaced when you change it. Created `0600`.
 
-Both files live under your user account with `0600` permissions. Uninstalling the plugin does not delete them; remove `~/.local/state/duolingo/` manually if you want the data gone.
+These files live under your user account with `0600` permissions. Uninstalling the plugin does not delete them; remove `~/.local/state/duolingo/` manually if you want the data gone.
 
-**What is never sent anywhere**: your learning history, course list, or any file contents. The only network request is the public stats lookup for the configured/detected username.
+**Network requests**
+
+- The public stats lookup for the configured or detected username, at `www.duolingo.com`.
+- Your profile picture, when there is no copy of it yet, from the two hosts Duolingo uses for pictures: `simg-ssl.duolingo.com` and `d3gq3s1iyyx31w.cloudfront.net`. Any other address is ignored and redirects are refused. The download stops at 256 KiB or 10 seconds, and only a PNG or JPEG of up to 1024×1024 pixels is shown. Otherwise you see Duo, and it is tried again at the next refresh.
+
+**What is never sent anywhere**: your learning history, course list, or any file contents.
 
 ---
 

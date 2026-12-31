@@ -92,6 +92,15 @@ function parseUserData(rawText) {
   return withDay(data, dayKey(new Date()))
 }
 
+// The local copy of the profile picture, from fetch-duo.py --avatar. Empty unless
+// it is the picture at `url`: the account may have changed meanwhile.
+function avatarFile(raw, url) {
+  var answer = null
+  try { answer = JSON.parse(raw) } catch (err) { return "" }
+  if (!answer || !url || answer.avatar !== url) return ""
+  return typeof answer.file === "string" && answer.file.indexOf("file:///") === 0 ? answer.file : ""
+}
+
 function invalidUserData(error) {
   return { valid: false, error: error, needsUsername: false, lastUsername: "", username: "", notFound: false }
 }

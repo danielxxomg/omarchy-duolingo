@@ -287,7 +287,20 @@ Item {
     root.isStale = result.isStale
     root.lastError = result.lastError
     if (result.record) root.recordAnswer(result.userData)
+    root.loadAvatar()
     root.checkCoach()
+  }
+
+  // The shell never loads a remote picture: the helper downloads it within
+  // limits, and this is the local copy. Empty shows Duo instead.
+  readonly property string avatarUrl: root.userData && root.userData.valid ? root.userData.avatar : ""
+  property string avatarFile: ""
+  onAvatarUrlChanged: root.avatarFile = ""
+
+  function loadAvatar() {
+    if (root.avatarUrl === "" || root.avatarFile !== "" || avatarProc.running) return
+    avatarProc.askedUrl = root.avatarUrl
+    avatarProc.running = true
   }
 
   // A lesson done yesterday must not still read as done after midnight.
@@ -391,6 +404,15 @@ Item {
       root.refreshQueued = false
       Qt.callLater(root.refresh)
     }
+  }
+
+  Process {
+    id: avatarProc
+    property string askedUrl: ""
+    command: [root.pluginDir + "/bin/fetch-duo.py", "--avatar"]
+    stdout: StdioCollector { onStreamFinished: root.avatarFile = Model.avatarFile(text, root.avatarUrl) }
+    // The picture changed meanwhile: ask for the new one.
+    onExited: if (avatarProc.askedUrl !== root.avatarUrl) Qt.callLater(root.loadAvatar)
   }
 
   Process {

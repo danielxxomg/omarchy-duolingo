@@ -103,15 +103,29 @@ Panel {
           width: parent.width
           height: Math.max(avatar.height, names.height, streak.height)
 
-          Image {
+          Item {
             id: avatar
             width: Style.space(38)
             height: width
             anchors.verticalCenter: parent.verticalCenter
-            source: root.hasData && root.account.avatar ? root.account.avatar : Qt.resolvedUrl("assets/duo.png")
-            sourceSize: Qt.size(width * 2, height * 2)
-            fillMode: Image.PreserveAspectFit
-            smooth: true
+
+            Image {
+              id: picture
+              anchors.fill: parent
+              source: root.hasData && root.service.avatarFile ? root.service.avatarFile : ""
+              sourceSize: Qt.size(width * 2, height * 2)
+              fillMode: Image.PreserveAspectFit
+              smooth: true
+            }
+
+            Image {
+              anchors.fill: parent
+              visible: picture.status !== Image.Ready
+              source: Qt.resolvedUrl("assets/duo.png")
+              sourceSize: Qt.size(width * 2, height * 2)
+              fillMode: Image.PreserveAspectFit
+              smooth: true
+            }
           }
 
           Column {

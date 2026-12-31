@@ -310,11 +310,11 @@ class TestRefusals(FetchDuoTestBase):
 
     def test_avatar_size_is_not_added_twice(self):
         for size in ["small", "medium", "large", "xlarge", "xxlarge"]:
-            users = [dict(VALID_USERS[0], picture="https://img.example/u/" + size)]
+            users = [dict(VALID_USERS[0], picture="https://simg-ssl.duolingo.com/u/" + size)]
             with mock.patch.object(self.mod.urllib.request, "urlopen",
                                    return_value=self.fake_response(self.body(users))):
                 out, _ = self.mod.fetch("emma_learn", deadline=time.monotonic() + 10)
-            self.assertEqual(json.loads(out)["avatar"], "https://img.example/u/" + size)
+            self.assertEqual(json.loads(out)["avatar"], "https://simg-ssl.duolingo.com/u/" + size)
 
     def test_has_plus_handling(self):
         # Explicit true
