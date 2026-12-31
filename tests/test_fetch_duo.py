@@ -211,6 +211,15 @@ class TestRefusals(FetchDuoTestBase):
         self.assertEqual(data["streak"], 3)
         self.assertTrue(data["fromCache"])
 
+    def test_only_a_missing_connection_is_called_unreachable(self):
+        data, code = self.fetch_offline("emma_learn")
+        self.assertEqual((code, data["unreachable"]), (1, True))
+        for status in [404, 429, 500]:
+            error = self.mod.urllib.error.HTTPError("u", status, "No", {}, io.BytesIO())
+            with mock.patch.object(self.mod.urllib.request, "urlopen", side_effect=error):
+                out, _ = self.mod.fetch("emma_learn", deadline=time.monotonic() + 10)
+            self.assertNotIn("unreachable", json.loads(out))
+
     def test_offline_never_shows_another_account(self):
         self.write_cache({"valid": True, "username": "someone_else", "streak": 99})
         data, code = self.fetch_offline("emma_learn")

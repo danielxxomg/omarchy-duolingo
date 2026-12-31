@@ -12,6 +12,12 @@ var DAY_MINUTES = 24 * 60
 // A lesson may have been done elsewhere since the last answer.
 var MAX_ANSWER_AGE_MS = 2 * 60 * 1000
 
+// Wi-Fi takes a moment after the computer starts or wakes up, so a shorter
+// interruption is not worth a message.
+var OFFLINE_NOTICE_MS = 10 * 60 * 1000
+var RETRY_SOON_MS = 20 * 1000 // less than the clock's 30 s, so every tick asks
+var RETRY_LATER_MS = 5 * 60 * 1000
+
 var LEARN_MIN_DAYS = 7
 var LEARN_WINDOW_DAYS = 28
 // A longer gap since the lesson was last seen pending, such as when the
@@ -34,6 +40,12 @@ function lessonStatus(input) {
   return input.doneInHistory ? "done" : "unknown"
 }
 
+// How long after a failed answer to ask again. `failingMs` is how long it has
+// been failing. An error from Duolingo itself is not fixed by insisting.
+function retryAfterMs(failingMs, unreachable) {
+  return unreachable && failingMs < OFFLINE_NOTICE_MS ? RETRY_SOON_MS : RETRY_LATER_MS
+}
+
 function isMilestone(streak) {
   return [7, 14, 30, 50].indexOf(streak) >= 0 || (streak > 0 && (streak % 100 === 0 || streak % 365 === 0))
 }
@@ -49,6 +61,7 @@ function stateFor(saved, day) {
     skipped: today && saved.skipped === true,
     reminded: today && saved.reminded === true,
     lastCalled: today && saved.lastCalled === true,
+    offlineTold: today && saved.offlineTold === true, // said that Duolingo cannot be reached
     prompted: today && saved.prompted === true, // some message went out today
     snoozedUntil: snoozedUntil > 0 && snoozedUntil < DAY_MINUTES ? Math.round(snoozedUntil) : 0
   }
@@ -61,8 +74,10 @@ function changed(state, values) {
   return next
 }
 
-// The last call also covers a reminder that never went out.
+// The last call also covers a reminder that never went out. Being offline does
+// not: the reminder is still due once Duolingo answers.
 function markSent(state, message) {
+  if (message === "offline") return changed(state, { offlineTold: true, prompted: true })
   return changed(state, { reminded: true, lastCalled: state.lastCalled || message === "lastCall", prompted: true })
 }
 
@@ -71,7 +86,7 @@ function markSent(state, message) {
 function snooze(state, minute) {
   var until = Math.min(minute + SNOOZE, DAY_MINUTES - 10)
   var fits = until - minute >= 5
-  return changed(state, { snoozedUntil: fits ? until : 0, reminded: !fits, lastCalled: !fits, skipped: false })
+  return changed(state, { snoozedUntil: fits ? until : 0, reminded: !fits, lastCalled: !fits, offlineTold: !fits, skipped: false })
 }
 
 function skip(state) { return changed(state, { skipped: true }) }
@@ -103,13 +118,15 @@ function dueMessage(input, phase) {
   if (phase === "lastCall") return state.lastCalled ? "" : "lastCall"
   if (state.reminded) return ""
   if (phase === "remind") return "remind"
-  return phase === "unknown" && input.tracked ? "offline" : ""
+  var offline = phase === "unknown" && input.tracked && input.offlineMs >= OFFLINE_NOTICE_MS
+  return offline && !state.offlineTold ? "offline" : ""
 }
 
 // { phase, send }. `phase` is the lesson status, or for a pending lesson
 // "quiet", "nudge", "remind", "lastCall" or "rest". `send` is the message due
 // now: "remind", "lastCall", "offline", "refresh" (ask Duolingo first) or "".
-// input: { minute, status, remindAt, state, answerAgeMs, tracked (this account has been seen before) }
+// input: { minute, status, remindAt, state, answerAgeMs, offlineMs (how long Duolingo has not answered),
+//   tracked (this account has been seen before) }
 function decide(input) {
   var phase = phaseOf(input)
   var send = dueMessage(input, phase)

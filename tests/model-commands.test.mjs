@@ -103,6 +103,16 @@ test("formatShort fits a narrow bar and never rounds up", () => {
   for (const bad of [null, undefined, NaN]) assert.equal(model.formatShort(bad), "0");
 });
 
+test("a failure tells whether Duolingo could not be reached", () => {
+  const failure = (fields) => model.parseUserData(JSON.stringify({ valid: false, error: "x", ...fields }));
+  assert.equal(failure({ unreachable: true }).unreachable, true);
+  assert.equal(failure({}).unreachable, false);
+  assert.equal(failure({ unreachable: "yes" }).unreachable, false);
+  assert.equal(model.parseUserData("").unreachable, false);
+  assert.equal(model.parseUserData(JSON.stringify({ ...NORMALIZED, fromCache: true })).unreachable, true);
+  assert.equal(model.parseUserData(JSON.stringify(NORMALIZED)).unreachable, false);
+});
+
 test("avatarFile accepts only the local copy of the picture in use", () => {
   const url = "https://simg-ssl.duolingo.com/avatars/1/abc/xlarge";
   const file = "file:///home/emma/.local/state/duolingo/avatar-1";
