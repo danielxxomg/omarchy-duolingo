@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 BIN_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin")
 sys.path.insert(0, BIN_DIR)
@@ -150,6 +151,15 @@ class TestAtomicWrite(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(self.dir)), [
             "cache.json", "cache.json.bak", "cache.json.tmp.456.abcdef", "cache.json.tmp.dir",
             "history.json.tmp.123.abcdef"])
+
+    def test_a_failed_cleanup_does_not_undo_a_good_write(self):
+        dirfd = os.open(self.dir, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            with mock.patch.object(duoio.os, "listdir", side_effect=OSError("I/O error")):
+                self.assertTrue(duoio.atomic_write_dirfd(dirfd, "{}", max_bytes=1024, name="cache.json"))
+        finally:
+            os.close(dirfd)
+        self.assertEqual(os.listdir(self.dir), ["cache.json"])
 
 
 if __name__ == "__main__":

@@ -135,8 +135,15 @@ def atomic_write_dirfd(dirfd, payload, max_bytes, expect_rev_less_than=None,
 
 
 def _drop_abandoned(dirfd, prefix):
-    """The shell can end a helper between its write and its rename."""
-    for entry in os.listdir(dirfd):
+    """The shell can end a helper between its write and its rename.
+
+    Never raises: the write that calls this has already succeeded.
+    """
+    try:
+        entries = os.listdir(dirfd)
+    except OSError:
+        return
+    for entry in entries:
         if not entry.startswith(prefix):
             continue
         try:
